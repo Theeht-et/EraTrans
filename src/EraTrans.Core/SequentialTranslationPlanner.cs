@@ -55,7 +55,7 @@ public sealed record WindowPlan(
 public sealed class SequentialTranslationPlanner
 {
     public const int DefaultMaxCharacters = 3000;
-    public const int DefaultMaxLines = 60;
+    public const int DefaultMaxLines = 30;
     public const int DefaultOverlapLines = 2;
 
     /// <summary>Commands that render without a line break, so the next line continues the same sentence.</summary>
@@ -212,7 +212,10 @@ public sealed class SequentialTranslationPlanner
             if (index2 > 0 && overlapLines > 0 && part > 1)
             {
                 (string previousFunction, _, List<WindowLine> previousLines, _, _) = specs[index2 - 1];
-                if (string.Equals(previousFunction, functionId, StringComparison.Ordinal))
+                if (string.Equals(previousFunction, functionId, StringComparison.Ordinal) &&
+                    previousLines.Count > 0 &&
+                    linesOfWindow.Count > 0 &&
+                    SameTopLevelBranch(previousLines[^1].Key, linesOfWindow[0].Key, links))
                 {
                     WindowLine[] tail = previousLines.TakeLast(overlapLines).ToArray();
                     for (int tailIndex = tail.Length - 1; tailIndex >= 0; tailIndex--)
@@ -371,13 +374,98 @@ public sealed class SequentialTranslationPlanner
         return separator > 0 ? branchPath[..separator] : branchPath;
     }
 
+    private static string TopLevelBranch(string? branchPath)
+    {
+        if (string.IsNullOrEmpty(branchPath))
+            return string.Empty;
+        int slash = branchPath.IndexOf('/');
+        return slash > 0 ? branchPath[..slash] : branchPath;
+    }
+
+    private static bool SameTopLevelBranch(
+        string previousKey,
+        string nextKey,
+        IReadOnlyDictionary<string, ErbTranslationGroupEntry> links)
+    {
+        if (!links.TryGetValue(previousKey, out ErbTranslationGroupEntry? prev) ||
+            !links.TryGetValue(nextKey, out ErbTranslationGroupEntry? next))
+        {
+            return false;
+        }
+
+        return string.Equals(
+            TopLevelBranch(prev.BranchPath),
+            TopLevelBranch(next.BranchPath),
+            StringComparison.Ordinal);
+    }
+
     /// <summary>
-    /// Cuts an oversized function. A cut is placed on the last branch boundary that
-    /// keeps at least half of the accumulated chunk, so neither a dialogue line nor
-    /// a whole branch is left dangling.
+    /// Hybrid splitter for oversized functions/screens:
+    /// groups consecutive lines by their top-level branch arm (e.g. <c>IF SELECTCOM == X</c>).
+    /// Small arms that fit within the window limits are packed together without breaking any arm;
+    /// oversized arms own their windows and are split cleanly at inner branch boundaries.
     /// </summary>
     private static List<List<SourceItem>> SplitRun(
         List<SourceItem> run,
+        int maxCharacters,
+        int maxLines)
+    {
+        int totalChars = run.Sum(item => item.Line.Original.Length + 24);
+        if (run.Count <= maxLines && totalChars <= maxCharacters)
+            return [run];
+
+        // Partition run into contiguous top-level branch arms.
+        var arms = new List<List<SourceItem>>();
+        foreach (SourceItem item in run)
+        {
+            string top = TopLevelBranch(item.Link.BranchPath);
+            if (arms.Count == 0 ||
+                !string.Equals(TopLevelBranch(arms[^1][0].Link.BranchPath), top, StringComparison.Ordinal))
+            {
+                arms.Add([]);
+            }
+            arms[^1].Add(item);
+        }
+
+        var chunks = new List<List<SourceItem>>();
+        var pending = new List<SourceItem>();
+        int pendingChars = 0;
+
+        void FlushPending()
+        {
+            if (pending.Count == 0)
+                return;
+            chunks.Add(pending.ToList());
+            pending.Clear();
+            pendingChars = 0;
+        }
+
+        foreach (List<SourceItem> arm in arms)
+        {
+            int armChars = arm.Sum(item => item.Line.Original.Length + 24);
+            if (arm.Count > maxLines || armChars > maxCharacters)
+            {
+                FlushPending();
+                chunks.AddRange(SplitSingleArm(arm, maxCharacters, maxLines));
+                continue;
+            }
+
+            if (pending.Count > 0 &&
+                (pending.Count + arm.Count > maxLines || pendingChars + armChars > maxCharacters))
+            {
+                FlushPending();
+            }
+
+            pending.AddRange(arm);
+            pendingChars += armChars;
+        }
+
+        FlushPending();
+        return chunks;
+    }
+
+    private static List<List<SourceItem>> SplitSingleArm(
+        List<SourceItem> arm,
         int maxCharacters,
         int maxLines)
     {
@@ -386,7 +474,7 @@ public sealed class SequentialTranslationPlanner
         int characters = 0;
         int lastBoundary = -1;
 
-        foreach (SourceItem item in run)
+        foreach (SourceItem item in arm)
         {
             int cost = item.Line.Original.Length + 24;
             bool overflow = chunk.Count > 0 &&

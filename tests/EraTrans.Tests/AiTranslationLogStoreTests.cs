@@ -106,4 +106,22 @@ public sealed class AiTranslationLogStoreTests
                 Directory.Delete(Path, recursive: true);
         }
     }
+    [Fact]
+    public void MatchesEntry_FindsByEntryKeysAndLegacyMaskedTextFallback()
+    {
+        var modern = new AiTranslationLogEntry
+        {
+            EntryKeys = ["文本ERB\\A00001", "文本ERB\\A00002"],
+            UserPrompt = "{}"
+        };
+        Assert.True(modern.MatchesEntry("文本ERB\\A00002", "anything"));
+        Assert.False(modern.MatchesEntry("文本ERB\\A99999", "not-present"));
+
+        var legacy = new AiTranslationLogEntry
+        {
+            UserPrompt = "{\"lines\":[{\"id\":\"1_ab\",\"text\":\"[[P0]]は笑った。\"}]}"
+        };
+        Assert.True(legacy.MatchesEntry("文本ERB\\A00003", "%CALLNAME:TARGET%は笑った。"));
+        Assert.False(legacy.MatchesEntry("文本ERB\\A00003", "完全に別の文"));
+    }
 }

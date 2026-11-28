@@ -52,7 +52,7 @@ internal static class VisibleTextScreenMap
                 switch (command.ToUpperInvariant())
                 {
                     case "IF":
-                        frames.Add(new Frame("if" + (++ifCount).ToString("D3"), "if", string.Empty));
+                        frames.Add(new Frame("if" + (++ifCount).ToString("D3"), "if", string.Empty, 0));
                         break;
                     case "SIF":
                         break;
@@ -64,7 +64,7 @@ internal static class VisibleTextScreenMap
                         PopFrame(frames, "if");
                         break;
                     case "SELECTCASE":
-                        frames.Add(new Frame("sel" + (++selectCount).ToString("D3"), "sel", string.Empty));
+                        frames.Add(new Frame("sel" + (++selectCount).ToString("D3"), "sel", string.Empty, 0));
                         break;
                     case "CASE":
                     case "CASEELSE":
@@ -76,7 +76,7 @@ internal static class VisibleTextScreenMap
                     case "FOR":
                     case "WHILE":
                     case "REPEAT":
-                        frames.Add(new Frame("loop" + (++loopCount).ToString("D3"), "loop", string.Empty));
+                        frames.Add(new Frame("loop" + (++loopCount).ToString("D3"), "loop", string.Empty, 0));
                         break;
                     case "NEXT":
                     case "WEND":
@@ -138,7 +138,11 @@ internal static class VisibleTextScreenMap
         {
             if (frames[index].Kind == kind)
             {
-                frames[index] = frames[index] with { Branch = branch };
+                int nextArm = frames[index].ArmIndex + 1;
+                string labeled = string.Equals(branch, "ELSE", StringComparison.Ordinal)
+                    ? "ELSE"
+                    : $"{branch}#{nextArm}";
+                frames[index] = frames[index] with { Branch = labeled, ArmIndex = nextArm };
                 return;
             }
         }
@@ -182,5 +186,5 @@ internal static class VisibleTextScreenMap
         return trimmedLine[..index];
     }
 
-    private sealed record Frame(string Id, string Kind, string Branch);
+    private sealed record Frame(string Id, string Kind, string Branch, int ArmIndex);
 }

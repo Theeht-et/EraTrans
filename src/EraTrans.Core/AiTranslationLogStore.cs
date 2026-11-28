@@ -31,6 +31,7 @@ public sealed class AiTranslationLogEntry
     public string Endpoint { get; set; } = "";
     public string Model { get; set; } = "";
     public int RequestedEntryCount { get; set; }
+    public List<string>? EntryKeys { get; set; }
     public string SystemPrompt { get; set; } = "";
     public string UserPrompt { get; set; } = "";
     public string RequestJson { get; set; } = "";
@@ -68,7 +69,38 @@ public sealed class AiTranslationLogEntry
         : $"{RequestedEntryCount} 个词条 · {DurationDescription}";
 
     [JsonIgnore]
-    public string RequestKindDescription => RequestKind == "ConnectionTest" ? "连接测试" : "AI 翻译";
+    public string RequestKindDescription => RequestKind switch
+    {
+        "ConnectionTest" => "连接测试",
+        "TranslationRetry" => "AI 补翻",
+        "GlossaryTranslation" => "术语翻译",
+        _ => "AI 翻译"
+    };
+
+    /// <summary>
+    /// Returns true if this log entry sent the given dictionary entry (matched by
+    /// stored <see cref="EntryKeys"/> or, for older logs, by masked/raw original text).
+    /// </summary>
+    public bool MatchesEntry(string? entryKey, string? originalText)
+    {
+        if (!string.IsNullOrWhiteSpace(entryKey) &&
+            EntryKeys is { Count: > 0 } &&
+            EntryKeys.Any(k => string.Equals(k, entryKey, StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(originalText))
+            return false;
+
+        string masked = AiPlaceholderMasker.Mask(originalText).MaskedText;
+        string needle = !string.IsNullOrWhiteSpace(masked) ? masked : originalText;
+        return (!string.IsNullOrEmpty(UserPrompt) && UserPrompt.Contains(needle, StringComparison.Ordinal)) ||
+               (!string.IsNullOrEmpty(RequestJson) && RequestJson.Contains(needle, StringComparison.Ordinal)) ||
+               (!string.Equals(needle, originalText, StringComparison.Ordinal) &&
+                ((!string.IsNullOrEmpty(UserPrompt) && UserPrompt.Contains(originalText, StringComparison.Ordinal)) ||
+                 (!string.IsNullOrEmpty(RequestJson) && RequestJson.Contains(originalText, StringComparison.Ordinal))));
+    }
 }
 
 public interface IAiTranslationLogStore

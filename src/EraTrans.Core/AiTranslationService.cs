@@ -167,6 +167,11 @@ public sealed class AiTranslationService
 
         MaskedTranslationWindow masked = AiPlaceholderMasker.MaskWindow(window);
         string userPrompt = BuildWindowPayload(masked.MaskedWindow, matchedGlossary);
+        string[] targetEntryKeys = window.Lines
+            .Where(line => line.Translate && !string.IsNullOrWhiteSpace(line.Key))
+            .Select(line => line.Key)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
         return await CompleteWithReasoningFallbackAsync(
             profile,
             WindowSystemPrompt,
@@ -179,7 +184,8 @@ public sealed class AiTranslationService
                 return AiPlaceholderMasker.RestoreOutcome(outcome, masked.PlaceholdersByLineId);
             },
             reasoning,
-            cancellationToken);
+            cancellationToken,
+            entryKeys: targetEntryKeys);
     }
 
     /// <summary>
@@ -236,6 +242,11 @@ public sealed class AiTranslationService
             new AiChatMessage("user", followUpPrompt)
         ];
 
+        string[] retryEntryKeys = maskedRetryLines
+            .Where(line => !string.IsNullOrWhiteSpace(line.Key))
+            .Select(line => line.Key)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
         return await CompleteWithReasoningFallbackAsync(
             profile,
             messages,
@@ -247,7 +258,8 @@ public sealed class AiTranslationService
                 return AiPlaceholderMasker.RestoreOutcome(outcome, maskedOriginal.PlaceholdersByLineId);
             },
             reasoning,
-            cancellationToken);
+            cancellationToken,
+            entryKeys: retryEntryKeys);
     }
 
     private static string BuildFollowUpCorrectionPrompt(
@@ -380,7 +392,8 @@ public sealed class AiTranslationService
         int requestedEntryCount,
         Func<string, T> processResponse,
         AiReasoningOptions? reasoning,
-        CancellationToken cancellationToken) =>
+        CancellationToken cancellationToken,
+        IReadOnlyList<string>? entryKeys = null) =>
         CompleteWithReasoningFallbackAsync(
             profile,
             [
@@ -391,7 +404,8 @@ public sealed class AiTranslationService
             requestedEntryCount,
             processResponse,
             reasoning,
-            cancellationToken);
+            cancellationToken,
+            entryKeys);
 
     private async Task<T> CompleteWithReasoningFallbackAsync<T>(
         AiProviderProfile profile,
@@ -400,7 +414,8 @@ public sealed class AiTranslationService
         int requestedEntryCount,
         Func<string, T> processResponse,
         AiReasoningOptions? reasoning,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<string>? entryKeys = null)
     {
         // Callers that do not pass a choice (the dictionary editor relies on the
         // saved per-provider setting) still need the effective value here, or the
@@ -411,13 +426,13 @@ public sealed class AiTranslationService
         {
             return await CompleteWithLogAsync(
                 profile, messages, requestKind, requestedEntryCount,
-                processResponse, reasoning, cancellationToken);
+                processResponse, reasoning, cancellationToken, entryKeys);
         }
         catch (Exception ex) when (AiReasoningFallback.IsRejection(ex, reasoning))
         {
             return await CompleteWithLogAsync(
                 profile, messages, requestKind, requestedEntryCount,
-                processResponse, AiReasoningOptions.Auto, cancellationToken);
+                processResponse, AiReasoningOptions.Auto, cancellationToken, entryKeys);
         }
     }
 
@@ -428,7 +443,8 @@ public sealed class AiTranslationService
         int requestedEntryCount,
         Func<string, T> processResponse,
         AiReasoningOptions? reasoning,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<string>? entryKeys = null)
     {
         AiTranslationLogEntry? log = null;
         string apiKey = profile.ApiKey.Trim();
@@ -456,6 +472,7 @@ public sealed class AiTranslationService
                 Endpoint = endpoint,
                 Model = RedactSecret(profile.Model, apiKey),
                 RequestedEntryCount = requestedEntryCount,
+                EntryKeys = entryKeys is { Count: > 0 } ? [.. entryKeys] : null,
                 SystemPrompt = RedactSecret(systemPrompt, apiKey),
                 UserPrompt = RedactSecret(userPrompt, apiKey),
                 RequestJson = RedactSecret(requestJson, apiKey),

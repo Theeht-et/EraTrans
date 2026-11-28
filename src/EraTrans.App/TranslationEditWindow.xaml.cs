@@ -9,6 +9,7 @@ public partial class TranslationEditWindow : Window
 {
     private readonly string _original;
     private readonly bool _isScriptTarget;
+    private readonly Action? _onViewAiLogs;
 
     public TranslationEditWindow(
         string key,
@@ -16,12 +17,15 @@ public partial class TranslationEditWindow : Window
         string translation,
         int stage,
         IReadOnlyList<DictionaryStageOption> stageOptions,
-        bool isScriptTarget = false)
+        bool isScriptTarget = false,
+        Action? onViewAiLogs = null)
     {
         InitializeComponent();
 
         _original = original ?? string.Empty;
         _isScriptTarget = isScriptTarget;
+        _onViewAiLogs = onViewAiLogs;
+        ViewAiLogsButton.Visibility = _onViewAiLogs is not null ? Visibility.Visible : Visibility.Collapsed;
         KeyTextBlock.Text = key;
         OriginalTextBox.Text = _original;
         TranslationTextBox.Text = translation ?? string.Empty;
@@ -75,6 +79,11 @@ public partial class TranslationEditWindow : Window
             ValidationWarningTextBlock.Text = $"⚠ 写回前置校验提示：{warning}（不影响保存，请确认是否需要修正）";
             ValidationWarningBorder.Visibility = Visibility.Visible;
         }
+    }
+
+    private void ViewAiLogs_Click(object sender, RoutedEventArgs e)
+    {
+        _onViewAiLogs?.Invoke();
     }
 
     private void Confirm_Click(object sender, RoutedEventArgs e)

@@ -240,7 +240,7 @@
                                          Height="32"
                                          Padding="8,0"
                                          VerticalContentAlignment="Center"
-                                         ToolTip="默认 60，防止短句过多拉长单次请求" />
+                                         ToolTip="默认 30，防止短句过多拉长单次请求" />
                             </StackPanel>
                             <StackPanel Grid.Column="4">
                                 <TextBlock Text="同时翻译的并发数"

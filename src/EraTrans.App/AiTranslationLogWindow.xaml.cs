@@ -20,12 +20,26 @@ public partial class AiTranslationLogWindow : Window
     private readonly AiTranslationLogStore _store;
     private AiTranslationLogEntry? _selectedLogEntry;
     private readonly ObservableCollection<AiTranslationLogEntry> _logs = [];
+    private string? _filterEntryKey;
+    private string? _filterOriginalText;
 
-    public AiTranslationLogWindow(AiTranslationLogStore? store = null)
+    public AiTranslationLogWindow(
+        AiTranslationLogStore? store = null,
+        string? filterEntryKey = null,
+        string? filterOriginalText = null)
     {
         InitializeComponent();
         _store = store ?? new AiTranslationLogStore();
+        _filterEntryKey = string.IsNullOrWhiteSpace(filterEntryKey) ? null : filterEntryKey;
+        _filterOriginalText = string.IsNullOrWhiteSpace(filterOriginalText) ? null : filterOriginalText;
         LogsListBox.ItemsSource = _logs;
+        RefreshLogs();
+    }
+
+    private void ShowAllLogs_Click(object sender, RoutedEventArgs e)
+    {
+        _filterEntryKey = null;
+        _filterOriginalText = null;
         RefreshLogs();
     }
 
@@ -34,13 +48,38 @@ public partial class AiTranslationLogWindow : Window
         try
         {
             _logs.Clear();
-            foreach (AiTranslationLogEntry entry in _store.LoadAll())
+            bool hasFilter = _filterEntryKey is not null || _filterOriginalText is not null;
+            IReadOnlyList<AiTranslationLogEntry> all = _store.LoadAll();
+            IEnumerable<AiTranslationLogEntry> source = hasFilter
+                ? all.Where(entry => entry.MatchesEntry(_filterEntryKey, _filterOriginalText))
+                : all;
+
+            foreach (AiTranslationLogEntry entry in source)
                 _logs.Add(entry);
 
-            if (_logs.Count > 0)
-                LogsListBox.SelectedIndex = 0;
+            if (hasFilter)
+            {
+                string label = !string.IsNullOrWhiteSpace(_filterEntryKey) ? _filterEntryKey! : "选中词条";
+                FilterInfoTextBlock.Text = $"已筛选：{label}（{_logs.Count} 条）";
+                FilterBannerBorder.Visibility = Visibility.Visible;
+            }
             else
+            {
+                FilterBannerBorder.Visibility = Visibility.Collapsed;
+            }
+
+            if (_logs.Count > 0)
+            {
+                LogsListBox.SelectedIndex = 0;
+            }
+            else
+            {
                 ShowEmptySelection();
+                if (hasFilter)
+                {
+                    SelectedLogSummaryTextBlock.Text = "未找到包含该词条的 AI 记录，可点击左侧「显示全部」查看所有历史记录。";
+                }
+            }
         }
         catch (Exception ex)
         {

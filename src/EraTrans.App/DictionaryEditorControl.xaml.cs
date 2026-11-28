@@ -1497,6 +1497,24 @@ public partial class DictionaryEditorControl : UserControl
         }
     }
 
+    private void ViewRelatedAiLogsMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        DictionaryEditorEntry? entry = GetActiveEntry();
+        if (entry is not null)
+        {
+            OpenRelatedAiLogs(entry.Key, entry.Original, OwnerWindow);
+        }
+    }
+
+    private void OpenRelatedAiLogs(string entryKey, string originalText, Window? owner)
+    {
+        var window = new AiTranslationLogWindow(_translationLogStore, entryKey, originalText)
+        {
+            Owner = owner ?? OwnerWindow
+        };
+        window.ShowDialog();
+    }
+
     private void SetSelectedStageMenuItem_Click(object sender, RoutedEventArgs e)
     {
         if (_isTranslating ||
@@ -1550,13 +1568,15 @@ public partial class DictionaryEditorControl : UserControl
             return;
         }
 
-        var dialog = new TranslationEditWindow(
+        TranslationEditWindow? dialog = null;
+        dialog = new TranslationEditWindow(
             entry.Key,
             entry.Original,
             entry.Translation,
             entry.Stage,
             entry.StageOptions,
-            entry.IsScriptEntry)
+            entry.IsScriptEntry,
+            onViewAiLogs: () => OpenRelatedAiLogs(entry.Key, entry.Original, dialog))
         {
             Owner = OwnerWindow
         };
@@ -1815,7 +1835,12 @@ public partial class DictionaryEditorControl : UserControl
         DictionaryFilesTreeView.IsEnabled = enabled;
         FileTreeSearchTextBox.IsEnabled = enabled;
         FileTreeStatusFilterComboBox.IsEnabled = enabled;
-        EntriesDataGrid.IsEnabled = enabled;
+        // Keep EntriesDataGrid enabled during translation so users can scroll and inspect
+        // live results freely; only disable mutating context-menu actions.
+        EditTranslationMenuItem.IsEnabled = enabled;
+        SetStagePendingMenuItem.IsEnabled = enabled;
+        SetStageTranslatedMenuItem.IsEnabled = enabled;
+        SetStageIgnoredMenuItem.IsEnabled = enabled;
         VariableGlossaryMenuItem.IsEnabled = enabled && _activeLayout is not null;
         ProgressStatsMenuItem.IsEnabled = enabled && _allDictionaryFiles.Count > 0;
         TranslateSelectedButton.IsEnabled = enabled && _document is not null;

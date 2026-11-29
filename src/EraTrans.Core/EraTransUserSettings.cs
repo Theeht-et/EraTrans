@@ -15,7 +15,7 @@ public sealed class EraTransUserSettings
     public const int MinimumWindowLines = 5;
     public const int MaximumWindowLines = 500;
     public const int DefaultWindowCharacters = 3000;
-    public const int DefaultWindowLines = 60;
+    public const int DefaultWindowLines = 30;
 
     public const int MinimumTranslationConcurrency = 1;
     public const int MaximumTranslationConcurrency = 50;

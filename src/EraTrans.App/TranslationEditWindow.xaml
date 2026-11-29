@@ -130,10 +130,20 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock Text="Ctrl + Enter 确认 · Esc 取消"
-                       VerticalAlignment="Center"
-                       Foreground="#87909B"
-                       FontSize="11" />
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="ViewAiLogsButton"
+                        Content="查看相关 AI 记录"
+                        Height="32"
+                        Padding="12,0"
+                        Margin="0,0,12,0"
+                        Visibility="Collapsed"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Click="ViewAiLogs_Click" />
+                <TextBlock Text="Ctrl + Enter 确认 · Esc 取消"
+                           VerticalAlignment="Center"
+                           Foreground="#87909B"
+                           FontSize="11" />
+            </StackPanel>
             <StackPanel Grid.Column="1"
                         Orientation="Horizontal">
                 <Button Content="确定"

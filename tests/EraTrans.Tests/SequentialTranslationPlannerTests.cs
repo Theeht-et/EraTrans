@@ -215,6 +215,60 @@ public sealed class SequentialTranslationPlannerTests
         Assert.Equal(0, plan.TargetLineCount);
     }
 
+    [Fact]
+    public void HybridBranchPacking_PacksSmallArms_IsolatesOversizedArm_AndSkipsCrossBranchOverlap()
+    {
+        // Arm 1: 3 lines (small), Arm 2: 3 lines (small), Arm 3: 6 lines (oversized when maxLines=4)
+        var sources = new List<WindowSourceLine>();
+        var links = new List<ErbTranslationGroupEntry>();
+        int seq = 0;
+
+        for (int i = 0; i < 3; i++)
+        {
+            string key = $"a1_{i}";
+            sources.Add(new WindowSourceLine(seq, key, "短分支甲" + i, true));
+            links.Add(Link(key, seq++, "@TRAIN_MESSAGE_A", branch: "if001:if:ELSEIF#1", label: "ELSEIF#1"));
+        }
+        for (int i = 0; i < 3; i++)
+        {
+            string key = $"a2_{i}";
+            sources.Add(new WindowSourceLine(seq, key, "短分支乙" + i, true));
+            links.Add(Link(key, seq++, "@TRAIN_MESSAGE_A", branch: "if001:if:ELSEIF#2", label: "ELSEIF#2"));
+        }
+        for (int i = 0; i < 6; i++)
+        {
+            string key = $"a3_{i}";
+            sources.Add(new WindowSourceLine(seq, key, "大分支丙" + i, true));
+            links.Add(Link(key, seq++, "@TRAIN_MESSAGE_A", branch: "if001:if:ELSEIF#3", label: "ELSEIF#3"));
+        }
+
+        WindowPlan plan = new SequentialTranslationPlanner().Build(
+            sources,
+            Index([.. links]),
+            maxCharacters: 3000,
+            maxLines: 6,
+            overlapLines: 2);
+
+        // Window 0 packs small Arm 1 + Arm 2 together (6 lines).
+        // Arm 3 (6 lines) fits in its own window (Window 1) and must NOT receive ref overlap from Arm 2.
+        Assert.Equal(2, plan.Windows.Count);
+        Assert.Equal(6, plan.Windows[0].Lines.Count);
+        Assert.DoesNotContain(plan.Windows[1].Lines, line => line.Reference);
+
+        // Now test with maxLines=4 so Arm 3 splits into 2 windows:
+        // Window for Arm 3 part 2 MUST keep 2 ref lines from Arm 3 part 1.
+        WindowPlan splitPlan = new SequentialTranslationPlanner().Build(
+            sources,
+            Index([.. links]),
+            maxCharacters: 3000,
+            maxLines: 4,
+            overlapLines: 2);
+
+        TranslationWindow lastWindow = splitPlan.Windows[^1];
+        Assert.Equal(2, lastWindow.Lines.Count(line => line.Reference));
+        Assert.All(lastWindow.Lines.Where(line => line.Reference), line => Assert.StartsWith("a3_", line.Key));
+    }
+
     private static ErbTranslationGroupingIndex Index(params ErbTranslationGroupEntry[] entries) =>
         new(1, "a.ERB", "source-fingerprint", "a.json", "dictionary-fingerprint", [], entries);
 

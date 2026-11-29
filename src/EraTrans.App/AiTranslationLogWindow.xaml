@@ -71,12 +71,36 @@
                     CornerRadius="8"
                     Padding="10">
                 <DockPanel>
-                    <TextBlock DockPanel.Dock="Top"
-                               Text="请求历史"
-                               FontSize="15"
-                               FontWeight="SemiBold"
-                               Foreground="#303740"
-                               Margin="2,0,0,8" />
+                    <StackPanel DockPanel.Dock="Top" Margin="2,0,0,8">
+                        <TextBlock Text="请求历史"
+                                   FontSize="15"
+                                   FontWeight="SemiBold"
+                                   Foreground="#303740" />
+                        <Border x:Name="FilterBannerBorder"
+                                Visibility="Collapsed"
+                                Margin="0,8,0,0"
+                                Padding="8,6"
+                                Background="#EDF4FC"
+                                BorderBrush="#C2D8F2"
+                                BorderThickness="1"
+                                CornerRadius="6">
+                            <DockPanel LastChildFill="True">
+                                <Button x:Name="ShowAllLogsButton"
+                                        DockPanel.Dock="Right"
+                                        Content="显示全部"
+                                        Height="24"
+                                        Padding="8,0"
+                                        Margin="6,0,0,0"
+                                        FontSize="11"
+                                        Click="ShowAllLogs_Click" />
+                                <TextBlock x:Name="FilterInfoTextBlock"
+                                           VerticalAlignment="Center"
+                                           FontSize="11"
+                                           Foreground="#185A9D"
+                                           TextWrapping="Wrap" />
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
                     <ListBox x:Name="LogsListBox"
                              BorderThickness="0"
                              Background="Transparent"

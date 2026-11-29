@@ -80,6 +80,15 @@ public static class TranslationPreValidator
             {
                 issues.Add($@"\@...\@ 条件块数量不一致（原文 {originalTernaryBlocks} 处，译文 {translationTernaryBlocks} 处）");
             }
+            else if (originalTernaryBlocks > 0)
+            {
+                int originalHashes = CountTernaryBranchHashes(original);
+                int translationHashes = CountTernaryBranchHashes(translation);
+                if (originalHashes > 0 && originalHashes != translationHashes)
+                {
+                    issues.Add($@"\@...\@ 条件块内 # 分隔符数量不一致（原文 {originalHashes} 处，译文 {translationHashes} 处）");
+                }
+            }
         }
 
         return issues.Count == 0 ? string.Empty : string.Join("；", issues);
@@ -146,6 +155,35 @@ public static class TranslationPreValidator
         }
 
         return count;
+    }
+
+    private static int CountTernaryBranchHashes(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return 0;
+
+        int hashes = 0;
+        int pos = 0;
+        while (pos < text.Length)
+        {
+            int open = text.IndexOf(@"\@", pos, StringComparison.Ordinal);
+            if (open < 0)
+                break;
+
+            int close = text.IndexOf(@"\@", open + 2, StringComparison.Ordinal);
+            if (close < 0)
+                break;
+
+            for (int i = open + 2; i < close; i++)
+            {
+                if (text[i] == '#')
+                    hashes++;
+            }
+
+            pos = close + 2;
+        }
+
+        return hashes;
     }
 
     private static void CollectMatches(Regex regex, string text, Dictionary<string, int> counts)

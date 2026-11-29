@@ -4,7 +4,11 @@ using System.Text.RegularExpressions;
 
 namespace EraTrans.Core;
 
-public sealed record MaskedPlaceholder(int Index, string Token, string Original);
+public sealed record MaskedPlaceholder(
+    int Index,
+    string Token,
+    string Original,
+    bool IsTernaryCondition = false);
 
 public sealed record MaskedLineText(
     string MaskedText,
@@ -20,9 +24,16 @@ public sealed record MaskedTranslationWindow(
 /// (e.g. <c>{SOURCE:恭順}</c> -> <c>{SOURCE:恭顺}</c>) by replacing them with opaque
 /// tokens (<c>[[P0]]</c>, <c>[[P1]]</c>, ...) before sending text to an LLM and
 /// restoring the exact original expressions afterward.
+///
+/// Inline ternary delimiters (<c>\@ ... \@</c>) are temporarily rewritten to
+/// backslash-free ASCII markers (<c>&lt;@ ... @&gt;</c>) without adding extra numbered
+/// placeholders, preventing JSON escape loss while keeping both branches readable.
 /// </summary>
 public static class AiPlaceholderMasker
 {
+    public const string SafeTernaryOpen = "<@";
+    public const string SafeTernaryClose = "@>";
+
     private const int MaxPercentExpressionLength = 200;
 
     public static MaskedLineText Mask(string text)
@@ -32,9 +43,16 @@ public static class AiPlaceholderMasker
             return new MaskedLineText(text ?? string.Empty, Array.Empty<MaskedPlaceholder>());
         }
 
+        // Only rewrite \@...\@ to <@...@> when the source line does not already contain
+        // literal <@ or @>, so restoration is always lossless and unambiguous.
+        bool useSafeTernaryDelimiters =
+            !text.Contains(SafeTernaryOpen, StringComparison.Ordinal) &&
+            !text.Contains(SafeTernaryClose, StringComparison.Ordinal);
+
         var placeholders = new List<MaskedPlaceholder>();
         var output = new StringBuilder(text.Length);
         int nextIndex = 0;
+        int openSafeTernaryDepth = 0;
         int i = 0;
         int length = text.Length;
 
@@ -42,7 +60,8 @@ public static class AiPlaceholderMasker
         {
             // 1. Inline ternary condition: \@ condition ? branchA # branchB \@
             //    Mask ONLY the condition expression between \@ and ? so both branches
-            //    remain visible for translation.
+            //    remain visible for translation, and swap \@ -> <@ ... @> to avoid JSON
+            //    backslash-escape drops.
             if (text[i] == '\\' && i + 1 < length && text[i + 1] == '@' &&
                 !IsEscaped(text, i))
             {
@@ -65,10 +84,23 @@ public static class AiPlaceholderMasker
                             trailingCount++;
                         }
 
-                        MaskedPlaceholder placeholder = AllocatePlaceholder(text, trimmedCondition, ref nextIndex);
+                        MaskedPlaceholder placeholder = AllocatePlaceholder(
+                            text,
+                            trimmedCondition,
+                            ref nextIndex,
+                            isTernaryCondition: true);
                         placeholders.Add(placeholder);
 
-                        output.Append(@"\@");
+                        if (useSafeTernaryDelimiters)
+                        {
+                            output.Append(SafeTernaryOpen);
+                            openSafeTernaryDepth++;
+                        }
+                        else
+                        {
+                            output.Append(@"\@");
+                        }
+
                         output.Append(rawCondition, 0, leadingCount);
                         output.Append(placeholder.Token);
                         output.Append(rawCondition, rawCondition.Length - trailingCount, trailingCount);
@@ -78,7 +110,16 @@ public static class AiPlaceholderMasker
                     }
                 }
 
-                output.Append(@"\@");
+                if (useSafeTernaryDelimiters && openSafeTernaryDepth > 0)
+                {
+                    output.Append(SafeTernaryClose);
+                    openSafeTernaryDepth--;
+                }
+                else
+                {
+                    output.Append(@"\@");
+                }
+
                 i += 2;
                 continue;
             }
@@ -136,6 +177,33 @@ public static class AiPlaceholderMasker
         }
 
         string result = translatedText;
+
+        // 1. Restore safe ternary delimiters (<@ ... @> -> \@ ... \@) and deterministically
+        //    auto-repair missing backslashes around known ternary condition placeholders
+        //    (e.g. "@ [[P1]] ? A # B @" -> "\@ [[P1]] ? A # B \@").
+        bool hasTernary = placeholders.Any(item => item.IsTernaryCondition);
+        if (hasTernary)
+        {
+            result = result
+                .Replace(SafeTernaryOpen, @"\@", StringComparison.Ordinal)
+                .Replace(SafeTernaryClose, @"\@", StringComparison.Ordinal);
+
+            foreach (MaskedPlaceholder item in placeholders)
+            {
+                if (!item.IsTernaryCondition)
+                    continue;
+
+                string repairPattern =
+                    $@"(?<!\\)(?<open>\\?@)(?<body>\s*\[\[\s*P{item.Index.ToString(CultureInfo.InvariantCulture)}\s*\]\]\s*\?[^\r\n@]*?)(?<!\\)(?<close>\\?@)";
+                result = Regex.Replace(
+                    result,
+                    repairPattern,
+                    match => @"\@" + match.Groups["body"].Value + @"\@",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            }
+        }
+
+        // 2. Restore numbered [[P0]], [[P1]], ... tokens back to their exact original expressions.
         for (int index = placeholders.Count - 1; index >= 0; index--)
         {
             MaskedPlaceholder item = placeholders[index];
@@ -221,7 +289,8 @@ public static class AiPlaceholderMasker
     private static MaskedPlaceholder AllocatePlaceholder(
         string fullText,
         string original,
-        ref int nextIndex)
+        ref int nextIndex,
+        bool isTernaryCondition = false)
     {
         while (true)
         {
@@ -229,7 +298,7 @@ public static class AiPlaceholderMasker
             string token = $"[[P{index.ToString(CultureInfo.InvariantCulture)}]]";
             if (!fullText.Contains(token, StringComparison.OrdinalIgnoreCase))
             {
-                return new MaskedPlaceholder(index, token, original);
+                return new MaskedPlaceholder(index, token, original, isTernaryCondition);
             }
         }
     }

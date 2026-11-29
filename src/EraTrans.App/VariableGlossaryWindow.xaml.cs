@@ -268,6 +268,70 @@ public partial class VariableGlossaryWindow : Window
         }
     }
 
+    private void ApplyDefaultsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy)
+        {
+            return;
+        }
+
+        if (_isDirty && !SaveCurrentGlossary())
+        {
+            return;
+        }
+
+        try
+        {
+            (VariableGlossaryDocument updated, int filled) = _glossaryService.ApplyDefaultGlossary(_layout);
+            if (filled > 0)
+            {
+                PopulateRows(updated.Entries, markDirty: false);
+                StatusTextBlock.Text = $"已自动补填 {filled} 条通用译名（未覆盖已有译文）。";
+            }
+            else
+            {
+                StatusTextBlock.Text = "没有可自动补填的空白词条。";
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "套用内置词库失败", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void ExportGlobalButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy)
+        {
+            return;
+        }
+
+        GlossaryDataGrid.CommitEdit(DataGridEditingUnit.Cell, exitEditingMode: true);
+        GlossaryDataGrid.CommitEdit(DataGridEditingUnit.Row, exitEditingMode: true);
+
+        try
+        {
+            VariableGlossaryEntry[] translated = _rows
+                .Where(r => !string.IsNullOrWhiteSpace(r.Translation))
+                .Select(r => new VariableGlossaryEntry(r.Table, r.Original, r.Translation.Trim()))
+                .ToArray();
+            if (translated.Length == 0)
+            {
+                StatusTextBlock.Text = "当前没有已翻译词条可同步到全局词库。";
+                return;
+            }
+
+            int updated = BuiltinVariableGlossary.MergeIntoUserGlobal(translated);
+            StatusTextBlock.Text = updated > 0
+                ? $"已同步 {updated} 条术语到本机全局词库，后续新游戏会自动优先沿用。"
+                : "全局词库已是最新，无需更新。";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "同步全局词库失败", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
     private async void TranslatePendingButton_Click(object sender, RoutedEventArgs e)
     {
         if (_isBusy)
@@ -383,6 +447,8 @@ public partial class VariableGlossaryWindow : Window
     {
         _isBusy = busy;
         RescanCsvButton.IsEnabled = !busy;
+        ApplyDefaultsButton.IsEnabled = !busy;
+        ExportGlobalButton.IsEnabled = !busy;
         TranslatePendingButton.IsEnabled = !busy;
         SaveButton.IsEnabled = !busy;
         GlossaryDataGrid.IsReadOnly = busy;

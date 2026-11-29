@@ -166,7 +166,10 @@ public sealed class AiTranslationService
             glossary);
 
         MaskedTranslationWindow masked = AiPlaceholderMasker.MaskWindow(window);
-        string userPrompt = BuildWindowPayload(masked.MaskedWindow, matchedGlossary);
+        TranslationWindow preparedWindow = VariableGlossaryService.ApplySafePreReplacement(
+            masked.MaskedWindow,
+            matchedGlossary);
+        string userPrompt = BuildWindowPayload(preparedWindow, matchedGlossary);
         string[] targetEntryKeys = window.Lines
             .Where(line => line.Translate && !string.IsNullOrWhiteSpace(line.Key))
             .Select(line => line.Key)
@@ -180,9 +183,9 @@ public sealed class AiTranslationService
             requestedEntryCount: window.TargetCount,
             processResponse: response =>
             {
-                WindowTranslationOutcome outcome = ParseWindowResponse(response, masked.MaskedWindow);
+                WindowTranslationOutcome outcome = ParseWindowResponse(response, preparedWindow);
                 WindowTranslationOutcome restored = AiPlaceholderMasker.RestoreOutcome(outcome, masked.PlaceholdersByLineId);
-                return ValidateRestoredOutcome(restored, window, masked.MaskedWindow);
+                return ValidateRestoredOutcome(restored, window, preparedWindow);
             },
             reasoning,
             cancellationToken,
@@ -227,12 +230,15 @@ public sealed class AiTranslationService
             glossary);
 
         MaskedTranslationWindow maskedOriginal = AiPlaceholderMasker.MaskWindow(originalWindow);
-        string originalUserPrompt = BuildWindowPayload(maskedOriginal.MaskedWindow, matchedGlossary);
+        TranslationWindow preparedOriginal = VariableGlossaryService.ApplySafePreReplacement(
+            maskedOriginal.MaskedWindow,
+            matchedGlossary);
+        string originalUserPrompt = BuildWindowPayload(preparedOriginal, matchedGlossary);
 
-        WindowLine[] maskedRetryLines = maskedOriginal.MaskedWindow.Lines
+        WindowLine[] maskedRetryLines = preparedOriginal.Lines
             .Where(line => line.Translate && missingSet.Contains(line.Id))
             .ToArray();
-        TranslationWindow maskedRetryWindow = maskedOriginal.MaskedWindow with { Lines = maskedRetryLines };
+        TranslationWindow maskedRetryWindow = preparedOriginal with { Lines = maskedRetryLines };
 
         string followUpPrompt = BuildFollowUpCorrectionPrompt(maskedRetryLines, previousOutcome.IssuesByLineId);
         AiChatMessage[] messages =

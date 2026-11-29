@@ -20,4 +20,6 @@ public static class EraTransPaths
     public static string AiModelCatalogCacheFilePath =>
         Path.Combine(ConfigurationDirectory, "models-dev-catalog.json");
 
+    public static string GlobalVariableGlossaryFilePath =>
+        Path.Combine(ConfigurationDirectory, "global-variable-glossary.json");
 }

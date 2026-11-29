@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using EraTrans.Core.WriteBack;
 
 namespace EraTrans.Core;
@@ -25,6 +26,10 @@ public sealed class VariableGlossaryService
 {
     public const string GlossaryFileName = "variable-glossary.json";
     public const int CurrentVersion = 1;
+
+    private static readonly Regex PlaceholderSpanRegex = new(
+        @"\[\[\s*[Pp]\d+\s*\]\]",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Dictionary<string, string> VisibleVariableCsvTables =
         new(StringComparer.OrdinalIgnoreCase)
@@ -155,11 +160,14 @@ public sealed class VariableGlossaryService
     /// <summary>
     /// Scans the read-only original game directory's <c>CSV/</c> folder for
     /// player-visible variable tables, keeps only kana-containing names, merges
-    /// with any existing saved translations, and persists <c>variable-glossary.json</c>.
+    /// with any existing saved translations (and auto-prefills empty entries from
+    /// user global overrides and the built-in universal ERA glossary), and persists
+    /// <c>variable-glossary.json</c>.
     /// </summary>
     public VariableGlossaryDocument SyncFromGameDirectory(
         EraTransOutputLayout layout,
-        Encoding? fallbackEncoding = null)
+        Encoding? fallbackEncoding = null,
+        string? userGlobalGlossaryPath = null)
     {
         ArgumentNullException.ThrowIfNull(layout);
 
@@ -176,6 +184,9 @@ public sealed class VariableGlossaryService
             existingByTableAndOriginal[(entry.Table, entry.Original)] = entry.Translation;
             existingByOriginal.TryAdd(entry.Original, entry.Translation);
         }
+
+        BuiltinVariableGlossary.GlossaryLookup defaultLookup =
+            BuiltinVariableGlossary.LoadCombinedDefaultLookup(userGlobalGlossaryPath);
 
         Encoding encoding = fallbackEncoding ?? Encoding.GetEncoding(932);
         var discovered = new Dictionary<(string Table, string Original), VariableGlossaryEntry>();
@@ -237,12 +248,23 @@ public sealed class VariableGlossaryService
                         continue;
                     }
 
-                    string translation =
-                        existingByTableAndOriginal.TryGetValue(key, out string? exact)
-                            ? exact
-                            : existingByOriginal.TryGetValue(namePart, out string? byOrig)
-                                ? byOrig
-                                : string.Empty;
+                    string translation;
+                    if (existingByTableAndOriginal.TryGetValue(key, out string? exact))
+                    {
+                        translation = exact;
+                    }
+                    else if (existingByOriginal.TryGetValue(namePart, out string? byOrig))
+                    {
+                        translation = byOrig;
+                    }
+                    else if (defaultLookup.TryResolve(tableName, namePart, out string defaultTr))
+                    {
+                        translation = defaultTr;
+                    }
+                    else
+                    {
+                        translation = string.Empty;
+                    }
 
                     discovered[key] = new VariableGlossaryEntry(tableName, namePart, translation);
                 }
@@ -269,6 +291,52 @@ public sealed class VariableGlossaryService
         var result = new VariableGlossaryDocument(CurrentVersion, ordered);
         Save(layout, result);
         return result;
+    }
+
+    /// <summary>
+    /// Fills only currently empty entries in the workspace glossary using user global
+    /// overrides and the built-in universal glossary. Existing user translations are
+    /// never overwritten.
+    /// </summary>
+    public (VariableGlossaryDocument Document, int FilledCount) ApplyDefaultGlossary(
+        EraTransOutputLayout layout,
+        string? userGlobalGlossaryPath = null)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+
+        VariableGlossaryDocument current = Load(layout);
+        if (current.Entries.Count == 0)
+        {
+            return (current, 0);
+        }
+
+        BuiltinVariableGlossary.GlossaryLookup lookup =
+            BuiltinVariableGlossary.LoadCombinedDefaultLookup(userGlobalGlossaryPath);
+
+        int filled = 0;
+        var updated = new List<VariableGlossaryEntry>(current.Entries.Count);
+        foreach (VariableGlossaryEntry entry in current.Entries)
+        {
+            if (string.IsNullOrWhiteSpace(entry.Translation) &&
+                lookup.TryResolve(entry.Table, entry.Original, out string defaultTr))
+            {
+                updated.Add(entry with { Translation = defaultTr });
+                filled++;
+            }
+            else
+            {
+                updated.Add(entry);
+            }
+        }
+
+        if (filled == 0)
+        {
+            return (current, 0);
+        }
+
+        var next = new VariableGlossaryDocument(CurrentVersion, updated);
+        Save(layout, next);
+        return (next, filled);
     }
 
     /// <summary>
@@ -320,6 +388,181 @@ public sealed class VariableGlossaryService
 
         return matched;
     }
+
+    /// <summary>
+    /// Returns true if a glossary term is a standalone, unambiguous katakana loanword
+    /// noun (length >= 3, at least 2 katakana characters, no hiragana) that can be
+    /// safely pre-replaced into Chinese in already-masked prose before sending to AI
+    /// without corrupting Japanese grammar or composite words.
+    /// </summary>
+    public static bool IsSafeForPreReplacement(string? original, string? translation)
+    {
+        if (string.IsNullOrWhiteSpace(original) ||
+            string.IsNullOrWhiteSpace(translation) ||
+            original.Length < 3 ||
+            string.Equals(original, translation, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        int katakanaCount = 0;
+        foreach (char ch in original)
+        {
+            if (IsKatakana(ch))
+            {
+                katakanaCount++;
+                continue;
+            }
+
+            if (char.IsAsciiLetterOrDigit(ch) ||
+                (ch >= '\uFF21' && ch <= '\uFF3A') ||
+                (ch >= '\uFF41' && ch <= '\uFF5A') ||
+                (ch >= '\uFF10' && ch <= '\uFF19') ||
+                ch is '・' or '－' or '-')
+            {
+                continue;
+            }
+
+            // Hiragana, kanji verbs/phrases, or punctuation stay in the glossary prompt
+            // rather than being hard-substituted into Japanese syntax.
+            return false;
+        }
+
+        return katakanaCount >= 2;
+    }
+
+    /// <summary>
+    /// Replaces high-confidence katakana noun terms with their Chinese glossary
+    /// translations inside already-masked text while strictly skipping <c>[[P...]]</c>
+    /// placeholders and enforcing katakana word boundaries so shorter terms never
+    /// split longer katakana words.
+    /// </summary>
+    public static string PreReplaceSafeTerms(
+        string maskedText,
+        IReadOnlyDictionary<string, string>? matchedGlossary)
+    {
+        if (string.IsNullOrEmpty(maskedText) || matchedGlossary is null || matchedGlossary.Count == 0)
+        {
+            return maskedText;
+        }
+
+        KeyValuePair<string, string>[] safeTerms = matchedGlossary
+            .Where(pair => IsSafeForPreReplacement(pair.Key, pair.Value))
+            .OrderByDescending(pair => pair.Key.Length)
+            .ThenBy(pair => pair.Key, StringComparer.Ordinal)
+            .ToArray();
+        if (safeTerms.Length == 0)
+        {
+            return maskedText;
+        }
+
+        string current = maskedText;
+        foreach ((string original, string translation) in safeTerms)
+        {
+            if (!current.Contains(original, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            current = ReplaceRespectingPlaceholdersAndKatakanaBoundaries(current, original, translation);
+        }
+
+        return current;
+    }
+
+    /// <summary>
+    /// Applies <see cref="PreReplaceSafeTerms"/> across all lines of an already-masked
+    /// translation window.
+    /// </summary>
+    public static TranslationWindow ApplySafePreReplacement(
+        TranslationWindow maskedWindow,
+        IReadOnlyDictionary<string, string>? matchedGlossary)
+    {
+        ArgumentNullException.ThrowIfNull(maskedWindow);
+        if (matchedGlossary is null || matchedGlossary.Count == 0)
+        {
+            return maskedWindow;
+        }
+
+        bool changed = false;
+        var updatedLines = new List<WindowLine>(maskedWindow.Lines.Count);
+        foreach (WindowLine line in maskedWindow.Lines)
+        {
+            string replaced = PreReplaceSafeTerms(line.Text, matchedGlossary);
+            if (!string.Equals(replaced, line.Text, StringComparison.Ordinal))
+            {
+                changed = true;
+                updatedLines.Add(line with { Text = replaced });
+            }
+            else
+            {
+                updatedLines.Add(line);
+            }
+        }
+
+        return changed ? maskedWindow with { Lines = updatedLines } : maskedWindow;
+    }
+
+    private static string ReplaceRespectingPlaceholdersAndKatakanaBoundaries(
+        string text,
+        string target,
+        string replacement)
+    {
+        List<(int Start, int End)> protectedSpans = [];
+        foreach (Match match in PlaceholderSpanRegex.Matches(text))
+        {
+            protectedSpans.Add((match.Index, match.Index + match.Length));
+        }
+
+        var builder = new StringBuilder(text.Length);
+        int cursor = 0;
+        int searchFrom = 0;
+
+        while (searchFrom < text.Length)
+        {
+            int found = text.IndexOf(target, searchFrom, StringComparison.Ordinal);
+            if (found < 0)
+            {
+                break;
+            }
+
+            int foundEnd = found + target.Length;
+            bool overlapsProtected = false;
+            foreach ((int pStart, int pEnd) in protectedSpans)
+            {
+                if (found < pEnd && foundEnd > pStart)
+                {
+                    overlapsProtected = true;
+                    break;
+                }
+            }
+
+            bool leftBlocked = found > 0 && IsKatakana(text[found - 1]);
+            bool rightBlocked = foundEnd < text.Length && IsKatakana(text[foundEnd]);
+
+            if (overlapsProtected || leftBlocked || rightBlocked)
+            {
+                searchFrom = found + 1;
+                continue;
+            }
+
+            builder.Append(text, cursor, found - cursor);
+            builder.Append(replacement);
+            cursor = foundEnd;
+            searchFrom = foundEnd;
+        }
+
+        if (cursor == 0)
+        {
+            return text;
+        }
+
+        builder.Append(text, cursor, text.Length - cursor);
+        return builder.ToString();
+    }
+
+    private static bool IsKatakana(char ch) =>
+        (ch >= '\u30A0' && ch <= '\u30FF') || ch == '\u30FC';
 
     private static string? FindCsvDirectory(string gameDirectory)
     {

@@ -80,7 +80,7 @@ public sealed class AiTranslationService
         3. alt 相同的行是互斥分支：不要把它们的译文接成连续对话，但人名、称呼、术语要与本请求其他行保持一致。
         4. sid 相同的行属于同一屏；整窗只含一屏时还会给出 scene（id/type）。同一屏内的称呼、语气与术语必须一致；type 为 menu 时是同一菜单的并列选项，type 为 dialogue 时是连续对白。
         5. cmd/kind 说明该行的显示方式：button 是按钮文字（简短、以动作开头、不加句号），data 是数据块选项，html 是界面文本；print/form 是正文对白，按句翻译。menu 为 1 的行是同一菜单的选项，句式与长度要互相一致。
-        6. 原文中的 [[P0]]、[[P1]] 等标记是程序保护的代码占位符，必须原样保留且出现次数与原文完全一致（不要翻译、删除、修改编号，也不要在后半句重复补写 [[P0]]，需要主语时请省略或用“他/她”）；保留行内条件（\@ [[P0]] ? A # B \@）、控制码、标点和换行结构；无法翻译时原样返回原文。
+        6. 原文中的 [[P0]]、[[P1]] 等标记是程序保护的代码占位符，必须原样保留且出现次数与原文完全一致（不要翻译、删除、修改编号，也不要在后半句重复补写 [[P0]]，需要主语时请省略或用“他/她”）；保留行内条件（<@ [[P0]] ? A # B @>）、控制码、标点和换行结构；无法翻译时原样返回原文。
         7. 若请求中包含 glossary 字段（原词到固定译名的映射），翻译正文与界面时必须严格遵循其中指定的译名。
         8. 若某行带有 call_before 字段（例如 "PARTNER_NAME"），表示游戏引擎会在该行开头前先动态打印一段人名或词组（夹在前一行与本行之间，或直接位于本行开头）。请把衔接动词放到前一行末尾、本行直接顺接后半句，严禁自行编造或补写 [[P0]]/[[P1]] 来顶替该动态文本。
            示例：前一行「[[P0]]は、」+ 本行（call_before:"PARTNER_NAME"）「の名前を出しながら…」→ 分别译为「[[P0]]口中喊着」「的名字，……」。
@@ -181,7 +181,8 @@ public sealed class AiTranslationService
             processResponse: response =>
             {
                 WindowTranslationOutcome outcome = ParseWindowResponse(response, masked.MaskedWindow);
-                return AiPlaceholderMasker.RestoreOutcome(outcome, masked.PlaceholdersByLineId);
+                WindowTranslationOutcome restored = AiPlaceholderMasker.RestoreOutcome(outcome, masked.PlaceholdersByLineId);
+                return ValidateRestoredOutcome(restored, window, masked.MaskedWindow);
             },
             reasoning,
             cancellationToken,
@@ -255,7 +256,8 @@ public sealed class AiTranslationService
             processResponse: response =>
             {
                 WindowTranslationOutcome outcome = ParseWindowResponse(response, maskedRetryWindow);
-                return AiPlaceholderMasker.RestoreOutcome(outcome, maskedOriginal.PlaceholdersByLineId);
+                WindowTranslationOutcome restored = AiPlaceholderMasker.RestoreOutcome(outcome, maskedOriginal.PlaceholdersByLineId);
+                return ValidateRestoredOutcome(restored, retryWindow, maskedRetryWindow);
             },
             reasoning,
             cancellationToken,
@@ -821,6 +823,78 @@ public sealed class AiTranslationService
         }
 
         return new WindowTranslationOutcome(validTranslations, missing, unknown, issuesByLineId, response);
+    }
+
+    /// <summary>
+    /// Runs the same pre-writeback structural checks used by the editor
+    /// (<see cref="TranslationPreValidator"/>) on restored translations so broken
+    /// ternary blocks, altered placeholders, or illegal script newlines are caught
+    /// immediately and sent to same-session follow-up retry instead of leaking into
+    /// the editor as yellow warnings.
+    /// </summary>
+    private static WindowTranslationOutcome ValidateRestoredOutcome(
+        WindowTranslationOutcome outcome,
+        TranslationWindow originalWindow,
+        TranslationWindow maskedWindow)
+    {
+        if (outcome.Translations.Count == 0)
+            return outcome;
+
+        WindowLine[] targetLines = originalWindow.Lines.Where(line => line.Translate).ToArray();
+        WindowLine[] maskedTargetLines = maskedWindow.Lines.Where(line => line.Translate).ToArray();
+        Dictionary<int, WindowLine> originalById = targetLines.ToDictionary(line => line.Id);
+
+        var accepted = new List<AiTranslationResult>(outcome.Translations.Count);
+        var rejectedIds = new List<int>();
+        var issuesByLineId = outcome.IssuesByLineId is null
+            ? new Dictionary<int, string>()
+            : new Dictionary<int, string>(outcome.IssuesByLineId);
+
+        foreach (AiTranslationResult item in outcome.Translations)
+        {
+            if (originalById.TryGetValue(item.Id, out WindowLine? originalLine))
+            {
+                bool isSingleLineScript =
+                    originalLine.Text.IndexOfAny(['\r', '\n']) < 0 &&
+                    !string.IsNullOrWhiteSpace(originalLine.FunctionId);
+                string warning = TranslationPreValidator.Validate(
+                    originalLine.Text,
+                    item.Translation,
+                    isSingleLineScript);
+                if (!string.IsNullOrEmpty(warning))
+                {
+                    rejectedIds.Add(item.Id);
+                    issuesByLineId[item.Id] = warning;
+                    continue;
+                }
+            }
+
+            accepted.Add(item);
+        }
+
+        if (rejectedIds.Count == 0)
+            return outcome;
+
+        if (accepted.Count == 0)
+        {
+            throw new InvalidDataException(BuildDetailedRejectionMessage(
+                "模型没有返回任何可用的译文（写回前置校验未通过）。",
+                maskedTargetLines,
+                issuesByLineId));
+        }
+
+        int[] missing = outcome.MissingIds
+            .Concat(rejectedIds)
+            .Distinct()
+            .Order()
+            .ToArray();
+
+        return outcome with
+        {
+            Translations = accepted,
+            MissingIds = missing,
+            IssuesByLineId = issuesByLineId
+        };
     }
 
     private static string BuildDetailedRejectionMessage(

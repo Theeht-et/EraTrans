@@ -418,6 +418,9 @@
                                     <MenuItem x:Name="ViewRelatedAiLogsMenuItem"
                                               Header="查看相关 AI 记录"
                                               Click="ViewRelatedAiLogsMenuItem_Click" />
+                                    <MenuItem x:Name="OpenOriginalSourceMenuItem"
+                                              Header="查看日文原文"
+                                              Click="OpenOriginalSourceMenuItem_Click" />
                                     <Separator />
                                     <MenuItem x:Name="ClearTranslationMenuItem"
                                               Header="清空译文并设为未翻译"

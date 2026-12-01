@@ -1506,6 +1506,111 @@ public partial class DictionaryEditorControl : UserControl
         }
     }
 
+    private void OpenOriginalSourceMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentFile is null || string.IsNullOrWhiteSpace(_gameDirectory))
+            return;
+
+        if (!TryResolveOriginalSourceFile(_currentFile, out string sourceFullPath, out string relativeGamePath))
+        {
+            MessageBox.Show(
+                OwnerWindow,
+                $"未在原游戏目录中找到与「{_currentFile.RelativePath}」对应的源文件。",
+                "未找到原文件",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        DictionaryEditorEntry? entry = GetActiveEntry();
+        int? targetLine = null;
+        string? sourceLabel = null;
+        if (entry is not null &&
+            _spanCatalog is not null &&
+            _spanCatalog.FileCount > 0 &&
+            _spanCatalog.TryGetInfo(_currentFile.RelativePath, entry.Key, out SpanInfo info))
+        {
+            if (info.Line > 0)
+                targetLine = info.Line;
+            sourceLabel = BuildEntrySourceLabel(entry);
+        }
+
+        try
+        {
+            EraParserOptions options = _settings.ToParserOptions();
+            var window = new SourcePreviewWindow(
+                sourceFullPath,
+                relativeGamePath,
+                options.FileEncoding,
+                targetLine,
+                sourceLabel,
+                entry?.Original)
+            {
+                Owner = OwnerWindow
+            };
+            window.ShowDialog();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(OwnerWindow, $"无法读取原文件：{ex.Message}", "读取失败",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private bool TryResolveOriginalSourceFile(
+        DictionaryEditorFile dictionaryFile,
+        out string sourceFullPath,
+        out string relativeGamePath)
+    {
+        sourceFullPath = string.Empty;
+        relativeGamePath = string.Empty;
+        if (string.IsNullOrWhiteSpace(_gameDirectory) || !Directory.Exists(_gameDirectory))
+            return false;
+
+        string gameRoot = Path.GetFullPath(_gameDirectory);
+        string relativeDict = dictionaryFile.RelativePath;
+
+        if (_spanCatalog is not null &&
+            _spanCatalog.FileCount > 0 &&
+            _spanCatalog.TryGetGamePath(relativeDict, out string catalogGamePath))
+        {
+            string candidate = Path.GetFullPath(Path.Combine(gameRoot, catalogGamePath));
+            if (File.Exists(candidate))
+            {
+                sourceFullPath = candidate;
+                relativeGamePath = catalogGamePath.Replace('/', Path.DirectorySeparatorChar);
+                return true;
+            }
+        }
+
+        if (relativeDict.EndsWith(".xml.json", StringComparison.OrdinalIgnoreCase))
+        {
+            string relativeXml = relativeDict[..^".json".Length];
+            string xmlCandidate = Path.GetFullPath(Path.Combine(gameRoot, relativeXml));
+            if (File.Exists(xmlCandidate))
+            {
+                sourceFullPath = xmlCandidate;
+                relativeGamePath = relativeXml;
+                return true;
+            }
+        }
+
+        IReadOnlyList<string> extensions = _settings.ToParserOptions().TargetFileExtensions;
+        foreach (string ext in extensions)
+        {
+            string relativeCandidate = Path.ChangeExtension(relativeDict, ext);
+            string fullCandidate = Path.GetFullPath(Path.Combine(gameRoot, relativeCandidate));
+            if (File.Exists(fullCandidate))
+            {
+                sourceFullPath = fullCandidate;
+                relativeGamePath = relativeCandidate;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private void OpenRelatedAiLogs(string entryKey, string originalText, Window? owner)
     {
         var window = new AiTranslationLogWindow(_translationLogStore, entryKey, originalText)

@@ -332,6 +332,7 @@
                                     Margin="0,0,8,0"
                                     IsEnabled="False"
                                     Style="{StaticResource PrimaryButtonStyle}"
+                                    ToolTip="翻译选中的未翻译词条，或确认后覆盖重翻已有译文"
                                     Click="TranslateSelectedButton_Click" />
                             <Button x:Name="TranslatePendingButton"
                                     Content="翻译本文件"

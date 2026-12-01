@@ -1511,7 +1511,8 @@ public partial class DictionaryEditorControl : UserControl
         if (_currentFile is null || string.IsNullOrWhiteSpace(_gameDirectory))
             return;
 
-        if (!TryResolveOriginalSourceFile(_currentFile, out string sourceFullPath, out string relativeGamePath))
+        DictionaryEditorEntry? entry = GetActiveEntry();
+        if (!TryResolveOriginalSourceFile(_currentFile, entry?.Key, out string sourceFullPath, out string relativeGamePath))
         {
             MessageBox.Show(
                 OwnerWindow,
@@ -1522,13 +1523,12 @@ public partial class DictionaryEditorControl : UserControl
             return;
         }
 
-        DictionaryEditorEntry? entry = GetActiveEntry();
         int? targetLine = null;
         string? sourceLabel = null;
         if (entry is not null &&
             _spanCatalog is not null &&
             _spanCatalog.FileCount > 0 &&
-            _spanCatalog.TryGetInfo(_currentFile.RelativePath, entry.Key, out SpanInfo info))
+            _spanCatalog.TryGetInfo(relativeGamePath, entry.Key, out SpanInfo info))
         {
             if (info.Line > 0)
                 targetLine = info.Line;
@@ -1548,7 +1548,7 @@ public partial class DictionaryEditorControl : UserControl
             {
                 Owner = OwnerWindow
             };
-            window.ShowDialog();
+            window.Show();
         }
         catch (Exception ex)
         {
@@ -1559,6 +1559,7 @@ public partial class DictionaryEditorControl : UserControl
 
     private bool TryResolveOriginalSourceFile(
         DictionaryEditorFile dictionaryFile,
+        string? entryKey,
         out string sourceFullPath,
         out string relativeGamePath)
     {
@@ -1572,10 +1573,10 @@ public partial class DictionaryEditorControl : UserControl
 
         if (_spanCatalog is not null &&
             _spanCatalog.FileCount > 0 &&
-            _spanCatalog.TryGetGamePath(relativeDict, out string catalogGamePath))
+            _spanCatalog.TryGetGamePath(relativeDict, out string catalogGamePath, entryKey))
         {
             string candidate = Path.GetFullPath(Path.Combine(gameRoot, catalogGamePath));
-            if (File.Exists(candidate))
+            if (IsPathInsideDirectory(gameRoot, candidate) && File.Exists(candidate))
             {
                 sourceFullPath = candidate;
                 relativeGamePath = catalogGamePath.Replace('/', Path.DirectorySeparatorChar);
@@ -1587,7 +1588,7 @@ public partial class DictionaryEditorControl : UserControl
         {
             string relativeXml = relativeDict[..^".json".Length];
             string xmlCandidate = Path.GetFullPath(Path.Combine(gameRoot, relativeXml));
-            if (File.Exists(xmlCandidate))
+            if (IsPathInsideDirectory(gameRoot, xmlCandidate) && File.Exists(xmlCandidate))
             {
                 sourceFullPath = xmlCandidate;
                 relativeGamePath = relativeXml;
@@ -1600,7 +1601,7 @@ public partial class DictionaryEditorControl : UserControl
         {
             string relativeCandidate = Path.ChangeExtension(relativeDict, ext);
             string fullCandidate = Path.GetFullPath(Path.Combine(gameRoot, relativeCandidate));
-            if (File.Exists(fullCandidate))
+            if (IsPathInsideDirectory(gameRoot, fullCandidate) && File.Exists(fullCandidate))
             {
                 sourceFullPath = fullCandidate;
                 relativeGamePath = relativeCandidate;
@@ -1609,6 +1610,16 @@ public partial class DictionaryEditorControl : UserControl
         }
 
         return false;
+    }
+
+    private static bool IsPathInsideDirectory(string rootDirectory, string candidatePath)
+    {
+        string relative = Path.GetRelativePath(rootDirectory, candidatePath);
+        return !string.Equals(relative, ".", StringComparison.Ordinal) &&
+               !Path.IsPathRooted(relative) &&
+               !string.Equals(relative, "..", StringComparison.Ordinal) &&
+               !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+               !relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 
     private void OpenRelatedAiLogs(string entryKey, string originalText, Window? owner)
@@ -1920,7 +1931,7 @@ public partial class DictionaryEditorControl : UserControl
 
         int existingCount = retranslatable.Length - pending.Length;
         MessageBoxResult choice = MessageBox.Show(OwnerWindow,
-            $"选中 {retranslatable.Length} 条（未翻译 {pending.Length} / 已翻译 {existingCount}）。\n\n" +
+            $"选中 {retranslatable.Length} 条（未翻译 {pending.Length} / 已有译文 {existingCount}）。\n\n" +
             $"是：仅翻未翻译（{pending.Length} 条）\n" +
             $"否：覆盖重翻全部（{retranslatable.Length} 条）\n" +
             "取消：不翻译",
@@ -1983,7 +1994,7 @@ public partial class DictionaryEditorControl : UserControl
 
         int existingCount = allActive.Length - pending.Length;
         MessageBoxResult choice = MessageBox.Show(OwnerWindow,
-            $"本文件共 {allActive.Length} 条（未翻译 {pending.Length} / 已翻译 {existingCount}）。\n\n" +
+            $"本文件共 {allActive.Length} 条（未翻译 {pending.Length} / 已有译文 {existingCount}）。\n\n" +
             $"是：仅翻未翻译（{pending.Length} 条）\n" +
             $"否：覆盖重翻全部（{allActive.Length} 条）\n" +
             "取消：不翻译",

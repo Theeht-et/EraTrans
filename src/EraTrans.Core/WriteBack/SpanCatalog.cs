@@ -145,6 +145,30 @@ public sealed class SpanCatalog
         return _byFile.ContainsKey(relativeGamePath.Replace('\\', '/'));
     }
 
+    public bool TryGetGamePath(string relativeDictionaryOrGamePath, out string gamePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(relativeDictionaryOrGamePath);
+        string normalized = relativeDictionaryOrGamePath.Replace('\\', '/');
+        if (_byFile.ContainsKey(normalized))
+        {
+            gamePath = normalized;
+            return true;
+        }
+
+        string stem = StripExtension(normalized);
+        foreach (string path in _byFile.Keys)
+        {
+            if (string.Equals(StripExtension(path), stem, StringComparison.OrdinalIgnoreCase))
+            {
+                gamePath = path;
+                return true;
+            }
+        }
+
+        gamePath = string.Empty;
+        return false;
+    }
+
     public bool TryGetSpans(string relativeGamePath, out IReadOnlyDictionary<string, TextSpan> spans)
     {
         if (TryGetFile(relativeGamePath, out Dictionary<string, SpanInfo>? found) && found is { } entries)

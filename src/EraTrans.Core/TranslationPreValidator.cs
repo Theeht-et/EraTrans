@@ -118,6 +118,7 @@ public static class TranslationPreValidator
         if (k.Equals("print", StringComparison.OrdinalIgnoreCase) ||
             k.Equals("form", StringComparison.OrdinalIgnoreCase) ||
             k.Equals("custom", StringComparison.OrdinalIgnoreCase) ||
+            k.Equals("call_arg", StringComparison.OrdinalIgnoreCase) ||
             c.StartsWith("PRINT", StringComparison.OrdinalIgnoreCase) ||
             c.Equals("REUSELASTLINE", StringComparison.OrdinalIgnoreCase) ||
             c.Equals("PUTFORM", StringComparison.OrdinalIgnoreCase))

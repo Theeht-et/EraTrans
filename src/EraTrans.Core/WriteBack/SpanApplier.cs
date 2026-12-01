@@ -73,6 +73,14 @@ public static class SpanApplier
                 continue;
             }
 
+            if (IsInsideQuotedCallArgument(text, edit.Span) &&
+                ContainsUnescapedDoubleQuote(edit.Replacement))
+            {
+                skipped++;
+                warnings.Add($"译文含未转义双引号，可能破坏 CALL 字符串字面量语法，已跳过：{key} {edit.Span}");
+                continue;
+            }
+
             builder.Append(text, cursor, edit.Span.Start - cursor);
             builder.Append(edit.Replacement);
             cursor = edit.Span.End;
@@ -97,5 +105,73 @@ public static class SpanApplier
         }
 
         return string.CompareOrdinal(text, span.Start, expected, 0, expected.Length) == 0;
+    }
+
+    private static bool IsInsideQuotedCallArgument(string content, TextSpan span)
+    {
+        if (span.Start <= 0 || span.End >= content.Length)
+        {
+            return false;
+        }
+
+        int left = span.Start - 1;
+        while (left > 0 && (content[left] == ' ' || content[left] == '\t'))
+        {
+            left--;
+        }
+
+        if (content[left] != '"')
+        {
+            return false;
+        }
+
+        int right = span.End;
+        while (right < content.Length - 1 && (content[right] == ' ' || content[right] == '\t'))
+        {
+            right++;
+        }
+
+        if (content[right] != '"')
+        {
+            return false;
+        }
+
+        int lineStart = content.LastIndexOf('\n', span.Start - 1) + 1;
+        int p = lineStart;
+        while (p < span.Start && (content[p] == ' ' || content[p] == '\t'))
+        {
+            p++;
+        }
+
+        int tokenEnd = p;
+        while (tokenEnd < span.Start && (char.IsLetter(content[tokenEnd]) || content[tokenEnd] == '_'))
+        {
+            tokenEnd++;
+        }
+
+        if (tokenEnd == p)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> keyword = content.AsSpan(p, tokenEnd - p);
+        return keyword.Equals("CALL", StringComparison.OrdinalIgnoreCase) ||
+               keyword.Equals("TRYCALL", StringComparison.OrdinalIgnoreCase) ||
+               keyword.Equals("TRYCCALL", StringComparison.OrdinalIgnoreCase) ||
+               keyword.Equals("JUMP", StringComparison.OrdinalIgnoreCase) ||
+               keyword.Equals("TRYJUMP", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool ContainsUnescapedDoubleQuote(string text)
+    {
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '"' && (i == 0 || text[i - 1] != '\\'))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

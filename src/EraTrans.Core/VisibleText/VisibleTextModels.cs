@@ -36,7 +36,7 @@ public readonly record struct VisibleTextSpan(int Start, int End)
 /// <param name="RelativePath">Game-relative path with forward slashes, e.g. <c>ERB/コマンド/COMF400_移動.erb</c>.</param>
 /// <param name="Line">1-based line number the entry starts on.</param>
 /// <param name="Command">Instruction that produced the entry (for variable entries the variable name plus <c> (var)</c>).</param>
-/// <param name="Kind">One of <c>print</c>, <c>form</c>, <c>plain</c>, <c>html</c>, <c>button</c>, <c>data</c>, <c>var</c>, <c>custom</c>.</param>
+/// <param name="Kind">One of <c>print</c>, <c>form</c>, <c>plain</c>, <c>html</c>, <c>button</c>, <c>data</c>, <c>var</c>, <c>custom</c>, <c>call_arg</c>.</param>
 /// <param name="Template">Source template with placeholders kept.</param>
 /// <param name="Parts">Absolute literal fragments of the template, in source order.</param>
 /// <param name="Span">Absolute range of the whole template; <c>slice(Span) == Template</c>.</param>
@@ -71,6 +71,12 @@ public sealed class VisibleTextDiagnostics
     /// <summary>Print lines whose Japanese text sits only inside placeholders (e.g. <c>%CALLNAME%</c>).</summary>
     public int PlaceholderOnlyPrintLines { get; set; }
 
+    /// <summary>Number of procedure functions statically proven to accept safe display-only string arguments.</summary>
+    public int SafeCallFunctionsDetected { get; set; }
+
+    /// <summary>Number of <c>call_arg</c> entries extracted from proven safe <c>CALL</c> wrappers.</summary>
+    public int SafeCallArgEntries { get; set; }
+
     public bool IsEmpty =>
         UnknownCommands.Count == 0 && AssignedAndPrintedLines == 0 && PlaceholderOnlyPrintLines == 0;
 
@@ -95,6 +101,8 @@ public sealed class VisibleTextDiagnostics
 
         AssignedAndPrintedLines += other.AssignedAndPrintedLines;
         PlaceholderOnlyPrintLines += other.PlaceholderOnlyPrintLines;
+        SafeCallFunctionsDetected = Math.Max(SafeCallFunctionsDetected, other.SafeCallFunctionsDetected);
+        SafeCallArgEntries += other.SafeCallArgEntries;
     }
 }
 

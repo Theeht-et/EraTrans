@@ -1506,6 +1506,122 @@ public partial class DictionaryEditorControl : UserControl
         }
     }
 
+    private void OpenOriginalSourceMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentFile is null || string.IsNullOrWhiteSpace(_gameDirectory))
+            return;
+
+        DictionaryEditorEntry? entry = GetActiveEntry();
+        if (!TryResolveOriginalSourceFile(_currentFile, entry?.Key, out string sourceFullPath, out string relativeGamePath))
+        {
+            MessageBox.Show(
+                OwnerWindow,
+                $"未在原游戏目录中找到与「{_currentFile.RelativePath}」对应的源文件。",
+                "未找到原文件",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        int? targetLine = null;
+        string? sourceLabel = null;
+        if (entry is not null &&
+            _spanCatalog is not null &&
+            _spanCatalog.FileCount > 0 &&
+            _spanCatalog.TryGetInfo(relativeGamePath, entry.Key, out SpanInfo info))
+        {
+            if (info.Line > 0)
+                targetLine = info.Line;
+            sourceLabel = BuildEntrySourceLabel(entry);
+        }
+
+        try
+        {
+            EraParserOptions options = _settings.ToParserOptions();
+            var window = new SourcePreviewWindow(
+                sourceFullPath,
+                relativeGamePath,
+                options.FileEncoding,
+                targetLine,
+                sourceLabel,
+                entry?.Original)
+            {
+                Owner = OwnerWindow
+            };
+            window.Show();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(OwnerWindow, $"无法读取原文件：{ex.Message}", "读取失败",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private bool TryResolveOriginalSourceFile(
+        DictionaryEditorFile dictionaryFile,
+        string? entryKey,
+        out string sourceFullPath,
+        out string relativeGamePath)
+    {
+        sourceFullPath = string.Empty;
+        relativeGamePath = string.Empty;
+        if (string.IsNullOrWhiteSpace(_gameDirectory) || !Directory.Exists(_gameDirectory))
+            return false;
+
+        string gameRoot = Path.GetFullPath(_gameDirectory);
+        string relativeDict = dictionaryFile.RelativePath;
+
+        if (_spanCatalog is not null &&
+            _spanCatalog.FileCount > 0 &&
+            _spanCatalog.TryGetGamePath(relativeDict, out string catalogGamePath, entryKey))
+        {
+            string candidate = Path.GetFullPath(Path.Combine(gameRoot, catalogGamePath));
+            if (IsPathInsideDirectory(gameRoot, candidate) && File.Exists(candidate))
+            {
+                sourceFullPath = candidate;
+                relativeGamePath = catalogGamePath.Replace('/', Path.DirectorySeparatorChar);
+                return true;
+            }
+        }
+
+        if (relativeDict.EndsWith(".xml.json", StringComparison.OrdinalIgnoreCase))
+        {
+            string relativeXml = relativeDict[..^".json".Length];
+            string xmlCandidate = Path.GetFullPath(Path.Combine(gameRoot, relativeXml));
+            if (IsPathInsideDirectory(gameRoot, xmlCandidate) && File.Exists(xmlCandidate))
+            {
+                sourceFullPath = xmlCandidate;
+                relativeGamePath = relativeXml;
+                return true;
+            }
+        }
+
+        IReadOnlyList<string> extensions = _settings.ToParserOptions().TargetFileExtensions;
+        foreach (string ext in extensions)
+        {
+            string relativeCandidate = Path.ChangeExtension(relativeDict, ext);
+            string fullCandidate = Path.GetFullPath(Path.Combine(gameRoot, relativeCandidate));
+            if (IsPathInsideDirectory(gameRoot, fullCandidate) && File.Exists(fullCandidate))
+            {
+                sourceFullPath = fullCandidate;
+                relativeGamePath = relativeCandidate;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsPathInsideDirectory(string rootDirectory, string candidatePath)
+    {
+        string relative = Path.GetRelativePath(rootDirectory, candidatePath);
+        return !string.Equals(relative, ".", StringComparison.Ordinal) &&
+               !Path.IsPathRooted(relative) &&
+               !string.Equals(relative, "..", StringComparison.Ordinal) &&
+               !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+               !relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
     private void OpenRelatedAiLogs(string entryKey, string originalText, Window? owner)
     {
         var window = new AiTranslationLogWindow(_translationLogStore, entryKey, originalText)
@@ -1771,21 +1887,66 @@ public partial class DictionaryEditorControl : UserControl
 
     private void TranslateSelectedButton_Click(object sender, RoutedEventArgs e)
     {
-        DictionaryEditorEntry[] selected = GetSelectedEntries()
-            .Where(IsPendingTranslation)
+        IReadOnlyList<DictionaryEditorEntry> selectedAll = GetSelectedEntries();
+        DictionaryEditorEntry[] retranslatable = selectedAll
+            .Where(IsRetranslatableEntry)
             .ToArray();
 
-        if (selected.Length == 0)
+        if (retranslatable.Length == 0)
         {
+            bool hasIgnored = selectedAll.Any(entry => entry.IsEditable && !string.IsNullOrWhiteSpace(entry.Original));
             MessageBox.Show(OwnerWindow,
-                "请先选中至少一个尚未填写译文、状态为未翻译的非变量词条。",
+                hasIgnored
+                    ? "选中的词条均为「忽略」状态，请先设为未翻译或已翻译后再试。"
+                    : "请先选中至少一个可编辑的非空原文词条。",
                 "没有可翻译的选中项",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
             return;
         }
 
-        _ = TranslateEntriesAsync(selected);
+        DictionaryEditorEntry[] pending = retranslatable
+            .Where(IsPendingTranslation)
+            .ToArray();
+
+        if (pending.Length == retranslatable.Length)
+        {
+            _ = TranslateEntriesAsync(pending);
+            return;
+        }
+
+        if (pending.Length == 0)
+        {
+            MessageBoxResult confirm = MessageBox.Show(OwnerWindow,
+                $"将重新翻译选中的 {retranslatable.Length} 条词条并覆盖当前译文（不自动保存）。是否继续？",
+                "重新翻译选中词条",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+            if (confirm == MessageBoxResult.Yes)
+            {
+                _ = TranslateEntriesAsync(retranslatable, allowOverwrite: true);
+            }
+            return;
+        }
+
+        int existingCount = retranslatable.Length - pending.Length;
+        MessageBoxResult choice = MessageBox.Show(OwnerWindow,
+            $"选中 {retranslatable.Length} 条（未翻译 {pending.Length} / 已有译文 {existingCount}）。\n\n" +
+            $"是：仅翻未翻译（{pending.Length} 条）\n" +
+            $"否：覆盖重翻全部（{retranslatable.Length} 条）\n" +
+            "取消：不翻译",
+            "选择翻译范围",
+            MessageBoxButton.YesNoCancel,
+            MessageBoxImage.Question);
+
+        if (choice == MessageBoxResult.Yes)
+        {
+            _ = TranslateEntriesAsync(pending);
+        }
+        else if (choice == MessageBoxResult.No)
+        {
+            _ = TranslateEntriesAsync(retranslatable, allowOverwrite: true);
+        }
     }
 
     private void TranslatePendingButton_Click(object sender, RoutedEventArgs e)
@@ -1793,29 +1954,95 @@ public partial class DictionaryEditorControl : UserControl
         if (_document is null)
             return;
 
-        DictionaryEditorEntry[] pending = _document.Entries
-            .Where(IsPendingTranslation)
+        DictionaryEditorEntry[] allActive = _document.Entries
+            .Where(IsRetranslatableEntry)
             .ToArray();
 
-        if (pending.Length == 0)
+        if (allActive.Length == 0)
         {
             MessageBox.Show(OwnerWindow,
-                "当前字典没有可批量翻译的词条。已有译文、变量和已忽略词条不会被覆盖。",
-                "没有待翻译项",
+                "当前字典没有可翻译的词条（变量、空原文和已忽略词条会被跳过）。",
+                "没有可翻译项",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
             return;
         }
 
-        MessageBoxResult confirm = MessageBox.Show(OwnerWindow,
-            $"将为当前字典中的 {pending.Length} 个未翻译词条按原文顺序请求 AI 翻译。译文只回填编辑器，不会自动保存。是否继续？",
-            "确认批量翻译",
-            MessageBoxButton.YesNo,
+        DictionaryEditorEntry[] pending = allActive
+            .Where(IsPendingTranslation)
+            .ToArray();
+
+        if (pending.Length == allActive.Length)
+        {
+            _ = TranslateEntriesAsync(pending);
+            return;
+        }
+
+        if (pending.Length == 0)
+        {
+            MessageBoxResult confirm = MessageBox.Show(OwnerWindow,
+                $"本文件已全部翻译。是否覆盖重翻全部 {allActive.Length} 条词条（跳过变量与忽略项，不自动保存）？",
+                "重翻本文件",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+            if (confirm == MessageBoxResult.Yes)
+            {
+                _ = TranslateEntriesAsync(allActive, allowOverwrite: true);
+            }
+            return;
+        }
+
+        int existingCount = allActive.Length - pending.Length;
+        MessageBoxResult choice = MessageBox.Show(OwnerWindow,
+            $"本文件共 {allActive.Length} 条（未翻译 {pending.Length} / 已有译文 {existingCount}）。\n\n" +
+            $"是：仅翻未翻译（{pending.Length} 条）\n" +
+            $"否：覆盖重翻全部（{allActive.Length} 条）\n" +
+            "取消：不翻译",
+            "选择翻译范围",
+            MessageBoxButton.YesNoCancel,
             MessageBoxImage.Question);
-        if (confirm == MessageBoxResult.Yes)
+
+        if (choice == MessageBoxResult.Yes)
         {
             _ = TranslateEntriesAsync(pending);
         }
+        else if (choice == MessageBoxResult.No)
+        {
+            _ = TranslateEntriesAsync(allActive, allowOverwrite: true);
+        }
+    }
+
+    private void ClearTranslationMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isTranslating || _document is null)
+            return;
+
+        DictionaryEditorEntry[] editableEntries = GetSelectedEntries()
+            .Where(entry => entry.IsEditable)
+            .ToArray();
+        if (editableEntries.Length == 0)
+        {
+            StatusTextBlock.Text = "选中项中没有可清空译文的词条。";
+            return;
+        }
+
+        int changedCount = 0;
+        foreach (DictionaryEditorEntry entry in editableEntries)
+        {
+            if (entry.ResetToUntranslated())
+            {
+                changedCount++;
+            }
+        }
+
+        if (changedCount == 0)
+        {
+            return;
+        }
+
+        UpdateDocumentStatus();
+        UpdateCurrentFileProgressFromDocument();
+        StatusTextBlock.Text = $"已清空 {changedCount} 条词条译文并设为未翻译；保存当前字典后才会写入文件。";
     }
 
     private void BatchTranslateFilesButton_Click(object sender, RoutedEventArgs e)
@@ -1866,12 +2093,19 @@ public partial class DictionaryEditorControl : UserControl
         string.IsNullOrWhiteSpace(entry.Translation) &&
         !string.IsNullOrWhiteSpace(entry.Original);
 
+    private static bool IsRetranslatableEntry(DictionaryEditorEntry entry) =>
+        entry.IsEditable &&
+        entry.Stage >= 0 &&
+        !string.IsNullOrWhiteSpace(entry.Original);
+
     /// <summary>
     /// Every translation run goes through the ordered window pipeline; the rules
     /// for how the dictionary is grouped live in <c>DictionaryEditorControl.Windows</c>.
     /// </summary>
-    private Task TranslateEntriesAsync(IReadOnlyList<DictionaryEditorEntry> entries) =>
-        TranslateWindowsAsync(entries);
+    private Task TranslateEntriesAsync(
+        IReadOnlyList<DictionaryEditorEntry> entries,
+        bool allowOverwrite = false) =>
+        TranslateWindowsAsync(entries, allowOverwrite);
 
     private void SetTranslationControlsEnabled(bool enabled)
     {
@@ -1881,6 +2115,7 @@ public partial class DictionaryEditorControl : UserControl
         // Keep EntriesDataGrid enabled during translation so users can scroll and inspect
         // live results freely; only disable mutating context-menu actions.
         EditTranslationMenuItem.IsEnabled = enabled;
+        ClearTranslationMenuItem.IsEnabled = enabled;
         SetStagePendingMenuItem.IsEnabled = enabled;
         SetStageTranslatedMenuItem.IsEnabled = enabled;
         SetStageIgnoredMenuItem.IsEnabled = enabled;

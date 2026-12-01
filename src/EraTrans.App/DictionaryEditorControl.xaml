@@ -332,6 +332,7 @@
                                     Margin="0,0,8,0"
                                     IsEnabled="False"
                                     Style="{StaticResource PrimaryButtonStyle}"
+                                    ToolTip="翻译选中的未翻译词条，或确认后覆盖重翻已有译文"
                                     Click="TranslateSelectedButton_Click" />
                             <Button x:Name="TranslatePendingButton"
                                     Content="翻译本文件"
@@ -339,7 +340,7 @@
                                     Margin="0,0,8,0"
                                     IsEnabled="False"
                                     Style="{StaticResource SecondaryButtonStyle}"
-                                    ToolTip="批量翻译当前文件中所有未翻译的词条"
+                                    ToolTip="翻译当前文件中的未翻译词条，或确认后覆盖重翻已有译文"
                                     Click="TranslatePendingButton_Click" />
                             <Button x:Name="BatchTranslateFilesButton"
                                     Content="多文件批量翻译"
@@ -418,6 +419,13 @@
                                     <MenuItem x:Name="ViewRelatedAiLogsMenuItem"
                                               Header="查看相关 AI 记录"
                                               Click="ViewRelatedAiLogsMenuItem_Click" />
+                                    <MenuItem x:Name="OpenOriginalSourceMenuItem"
+                                              Header="查看日文原文"
+                                              Click="OpenOriginalSourceMenuItem_Click" />
+                                    <Separator />
+                                    <MenuItem x:Name="ClearTranslationMenuItem"
+                                              Header="清空译文并设为未翻译"
+                                              Click="ClearTranslationMenuItem_Click" />
                                     <Separator />
                                     <MenuItem x:Name="SetStagePendingMenuItem"
                                               Header="设为未翻译（0）"

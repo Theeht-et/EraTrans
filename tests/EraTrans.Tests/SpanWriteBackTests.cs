@@ -356,6 +356,51 @@ public sealed class SpanWriteBackTests
         File.WriteAllText(path, document.ToString());
     }
 
+    [Fact]
+    public void SpanCatalog_TryGetGamePath_PrefersEntryKeyMatchWhenMultipleExtensionsShareStem()
+    {
+        string dictionaryRoot = CreateTempDirectory();
+        string sidecarDir = Path.Combine(dictionaryRoot, "辅助数据", "ERB");
+        Directory.CreateDirectory(sidecarDir);
+
+        File.WriteAllText(
+            Path.Combine(sidecarDir, "shared.erh.spans.json"),
+            """
+            {
+              "schema": 1,
+              "file": "ERB/shared.erh",
+              "spans": [
+                { "key": "文本ERB\\SHARED_H00001", "start": 0, "end": 4, "line": 2 }
+              ]
+            }
+            """);
+
+        File.WriteAllText(
+            Path.Combine(sidecarDir, "shared.erb.spans.json"),
+            """
+            {
+              "schema": 1,
+              "file": "ERB/shared.erb",
+              "spans": [
+                { "key": "文本ERB\\SHARED_B00001", "start": 0, "end": 4, "line": 5 }
+              ]
+            }
+            """);
+
+        SpanCatalog catalog = SpanCatalog.LoadFromSidecar(dictionaryRoot);
+
+        Assert.True(catalog.TryGetGamePath("ERB\\shared.json", out string erbPath, "文本ERB\\SHARED_B00001"));
+        Assert.Equal("ERB/shared.erb", erbPath);
+
+        Assert.True(catalog.TryGetGamePath("ERB\\shared.json", out string erhPath, "文本ERB\\SHARED_H00001"));
+        Assert.Equal("ERB/shared.erh", erhPath);
+
+        Assert.True(catalog.TryGetGamePath("ERB/shared.erb", out string exactPath));
+        Assert.Equal("ERB/shared.erb", exactPath);
+
+        Assert.False(catalog.TryGetGamePath("ERB/missing.json", out _));
+    }
+
     private static void Write(string root, string relativePath, string contents)
     {
         string path = Path.Combine(root, relativePath.Replace('/', Path.DirectorySeparatorChar));

@@ -1,6 +1,7 @@
 using EraTrans.Core;
 using EraTrans.Core.WriteBack;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Windows;
@@ -64,7 +65,7 @@ public partial class SourcePreviewWindow : Window
             if (firstLine.Length > 0)
             {
                 SearchTextBox.Text = firstLine;
-                FindNext(firstLine, startIndex: 0);
+                FindNext(firstLine, startIndex: 0, notifyWhenNotFound: false);
             }
         }
     }
@@ -79,8 +80,18 @@ public partial class SourcePreviewWindow : Window
 
         SourceTextBox.Focus();
         SourceTextBox.Select(charIndex, Math.Max(0, lineLength));
-        SourceTextBox.ScrollToLine(lineIndex);
+        ScrollToLineWithContext(lineIndex);
         _lastSearchIndex = charIndex;
+    }
+
+    private void ScrollToLineWithContext(int lineIndex)
+    {
+        int maxLine = Math.Max(0, SourceTextBox.LineCount - 1);
+        int contextBottom = Math.Min(maxLine, lineIndex + 8);
+        int contextTop = Math.Max(0, lineIndex - 8);
+        SourceTextBox.ScrollToLine(contextBottom);
+        SourceTextBox.ScrollToLine(contextTop);
+        SourceTextBox.ScrollToLine(lineIndex);
     }
 
     private void SearchTextBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -101,7 +112,7 @@ public partial class SourcePreviewWindow : Window
         FindNext(keyword, start);
     }
 
-    private void FindNext(string keyword, int startIndex)
+    private void FindNext(string keyword, int startIndex, bool notifyWhenNotFound = true)
     {
         string content = SourceTextBox.Text;
         if (content.Length == 0 || keyword.Length == 0)
@@ -119,22 +130,29 @@ public partial class SourcePreviewWindow : Window
 
         if (index < 0)
         {
-            MessageBox.Show(this, $"未找到「{keyword}」。", "查找结果",
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            if (notifyWhenNotFound)
+            {
+                MessageBox.Show(this, $"未找到「{keyword}」。", "查找结果",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+            }
             return;
         }
 
         int lineIndex = SourceTextBox.GetLineIndexFromCharacterIndex(index);
         SourceTextBox.Focus();
         SourceTextBox.Select(index, keyword.Length);
-        SourceTextBox.ScrollToLine(lineIndex);
+        ScrollToLineWithContext(lineIndex);
         _lastSearchIndex = index;
     }
 
     private void OpenContainingFolder_Click(object sender, RoutedEventArgs e)
     {
         if (!File.Exists(_fullPath))
+        {
+            MessageBox.Show(this, $"源文件不存在：{_fullPath}", "未找到原文件",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
+        }
 
         try
         {
@@ -200,13 +218,13 @@ public partial class SourcePreviewWindow : Window
         string normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal)
                                 .Replace('\r', '\n');
         string[] lines = normalized.Split('\n');
-        int width = Math.Max(4, lines.Length.ToString().Length);
+        int width = Math.Max(4, lines.Length.ToString(CultureInfo.InvariantCulture).Length);
         var builder = new StringBuilder(normalized.Length + lines.Length * (width + 4));
         for (int i = 0; i < lines.Length; i++)
         {
             if (i > 0)
                 builder.AppendLine();
-            builder.Append((i + 1).ToString().PadLeft(width))
+            builder.Append((i + 1).ToString(CultureInfo.InvariantCulture).PadLeft(width))
                    .Append(" | ")
                    .Append(lines[i]);
         }

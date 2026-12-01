@@ -349,18 +349,27 @@ public sealed class DictionaryEditorEntry : INotifyPropertyChanged
         {
             _translation = translation;
             _source["translation"] = translation;
-            OnPropertyChanged(nameof(Translation));
         }
 
         if (stageChanged)
         {
             _stage = 1;
             _source["stage"] = 1;
+        }
+
+        _markDocumentDirty();
+
+        if (translationChanged)
+        {
+            OnPropertyChanged(nameof(Translation));
+        }
+
+        if (stageChanged)
+        {
             OnPropertyChanged(nameof(Stage));
             OnPropertyChanged(nameof(StageDescription));
         }
 
-        _markDocumentDirty();
         RefreshValidationWarning();
         return true;
     }
@@ -380,18 +389,27 @@ public sealed class DictionaryEditorEntry : INotifyPropertyChanged
         {
             _translation = string.Empty;
             _source["translation"] = string.Empty;
-            OnPropertyChanged(nameof(Translation));
         }
 
         if (stageChanged)
         {
             _stage = 0;
             _source["stage"] = 0;
+        }
+
+        _markDocumentDirty();
+
+        if (translationChanged)
+        {
+            OnPropertyChanged(nameof(Translation));
+        }
+
+        if (stageChanged)
+        {
             OnPropertyChanged(nameof(Stage));
             OnPropertyChanged(nameof(StageDescription));
         }
 
-        _markDocumentDirty();
         RefreshValidationWarning();
         return true;
     }

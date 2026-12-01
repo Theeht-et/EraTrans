@@ -145,7 +145,10 @@ public sealed class SpanCatalog
         return _byFile.ContainsKey(relativeGamePath.Replace('\\', '/'));
     }
 
-    public bool TryGetGamePath(string relativeDictionaryOrGamePath, out string gamePath)
+    public bool TryGetGamePath(
+        string relativeDictionaryOrGamePath,
+        out string gamePath,
+        string? entryKey = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(relativeDictionaryOrGamePath);
         string normalized = relativeDictionaryOrGamePath.Replace('\\', '/');
@@ -156,13 +159,27 @@ public sealed class SpanCatalog
         }
 
         string stem = StripExtension(normalized);
-        foreach (string path in _byFile.Keys)
+        string? firstStemMatch = null;
+        foreach ((string path, Dictionary<string, SpanInfo> spans) in _byFile)
         {
-            if (string.Equals(StripExtension(path), stem, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(StripExtension(path), stem, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrEmpty(entryKey) && spans.ContainsKey(entryKey))
             {
                 gamePath = path;
                 return true;
             }
+
+            firstStemMatch ??= path;
+        }
+
+        if (firstStemMatch is not null)
+        {
+            gamePath = firstStemMatch;
+            return true;
         }
 
         gamePath = string.Empty;

@@ -419,9 +419,6 @@
                                               Header="查看相关 AI 记录"
                                               Click="ViewRelatedAiLogsMenuItem_Click" />
                                     <Separator />
-                                    <MenuItem x:Name="RetranslateSelectedMenuItem"
-                                              Header="重新翻译选中"
-                                              Click="RetranslateSelectedMenuItem_Click" />
                                     <MenuItem x:Name="ClearTranslationMenuItem"
                                               Header="清空译文并设为未翻译"
                                               Click="ClearTranslationMenuItem_Click" />

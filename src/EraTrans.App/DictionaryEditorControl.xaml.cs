@@ -1778,10 +1778,10 @@ public partial class DictionaryEditorControl : UserControl
 
         if (retranslatable.Length == 0)
         {
-            bool hasIgnored = selectedAll.Any(IsEditableWithOriginal);
+            bool hasIgnored = selectedAll.Any(entry => entry.IsEditable && !string.IsNullOrWhiteSpace(entry.Original));
             MessageBox.Show(OwnerWindow,
                 hasIgnored
-                    ? "选中的词条当前均为「忽略」状态。如需重新翻译，请使用右键菜单「重新翻译选中」或先修改词条状态。"
+                    ? "选中的词条均为「忽略」状态，请先设为未翻译或已翻译后再试。"
                     : "请先选中至少一个可编辑的非空原文词条。",
                 "没有可翻译的选中项",
                 MessageBoxButton.OK,
@@ -1802,8 +1802,8 @@ public partial class DictionaryEditorControl : UserControl
         if (pending.Length == 0)
         {
             MessageBoxResult confirm = MessageBox.Show(OwnerWindow,
-                $"选中的 {retranslatable.Length} 个词条已有译文或已标记状态。是否请求 AI 重新翻译并覆盖当前译文？\n\n译文只回填编辑器，不会自动保存；未通过校验的词条将保留原译文。",
-                "确认重新翻译选中词条",
+                $"将重新翻译选中的 {retranslatable.Length} 条词条并覆盖当前译文（不自动保存）。是否继续？",
+                "重新翻译选中词条",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question);
             if (confirm == MessageBoxResult.Yes)
@@ -1815,10 +1815,10 @@ public partial class DictionaryEditorControl : UserControl
 
         int existingCount = retranslatable.Length - pending.Length;
         MessageBoxResult choice = MessageBox.Show(OwnerWindow,
-            $"选中的 {retranslatable.Length} 个词条中，有 {pending.Length} 条未翻译、{existingCount} 条已有译文或已标记状态。\n\n" +
-            $"• 点击「是」：仅翻译其中 {pending.Length} 条未翻译词条\n" +
-            $"• 点击「否」：覆盖重翻全部 {retranslatable.Length} 条选中词条\n" +
-            "• 点击「取消」：不执行翻译",
+            $"选中 {retranslatable.Length} 条（未翻译 {pending.Length} / 已翻译 {existingCount}）。\n\n" +
+            $"是：仅翻未翻译（{pending.Length} 条）\n" +
+            $"否：覆盖重翻全部（{retranslatable.Length} 条）\n" +
+            "取消：不翻译",
             "选择翻译范围",
             MessageBoxButton.YesNoCancel,
             MessageBoxImage.Question);
@@ -1858,23 +1858,15 @@ public partial class DictionaryEditorControl : UserControl
 
         if (pending.Length == allActive.Length)
         {
-            MessageBoxResult confirm = MessageBox.Show(OwnerWindow,
-                $"将为当前字典中的 {pending.Length} 个未翻译词条按原文顺序请求 AI 翻译。译文只回填编辑器，不会自动保存。是否继续？",
-                "确认批量翻译",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
-            if (confirm == MessageBoxResult.Yes)
-            {
-                _ = TranslateEntriesAsync(pending);
-            }
+            _ = TranslateEntriesAsync(pending);
             return;
         }
 
         if (pending.Length == 0)
         {
             MessageBoxResult confirm = MessageBox.Show(OwnerWindow,
-                $"当前字典已没有未翻译词条。是否覆盖已有译文，重新翻译本文件全部 {allActive.Length} 个可编辑词条？（将自动跳过变量与已忽略词条）\n\n译文只回填编辑器，不会自动保存；未通过校验的词条将保留原译文。",
-                "确认重翻本文件",
+                $"本文件已全部翻译。是否覆盖重翻全部 {allActive.Length} 条词条（跳过变量与忽略项，不自动保存）？",
+                "重翻本文件",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question);
             if (confirm == MessageBoxResult.Yes)
@@ -1886,11 +1878,11 @@ public partial class DictionaryEditorControl : UserControl
 
         int existingCount = allActive.Length - pending.Length;
         MessageBoxResult choice = MessageBox.Show(OwnerWindow,
-            $"当前字典共有 {allActive.Length} 个可编辑词条（{pending.Length} 条未翻译，{existingCount} 条已有译文或已标记状态；变量与已忽略词条已跳过）。\n\n" +
-            $"• 点击「是」：仅翻译剩余 {pending.Length} 条未翻译词条\n" +
-            $"• 点击「否」：覆盖重翻全部 {allActive.Length} 条词条\n" +
-            "• 点击「取消」：不执行翻译",
-            "选择本文件翻译范围",
+            $"本文件共 {allActive.Length} 条（未翻译 {pending.Length} / 已翻译 {existingCount}）。\n\n" +
+            $"是：仅翻未翻译（{pending.Length} 条）\n" +
+            $"否：覆盖重翻全部（{allActive.Length} 条）\n" +
+            "取消：不翻译",
+            "选择翻译范围",
             MessageBoxButton.YesNoCancel,
             MessageBoxImage.Question);
 
@@ -1901,52 +1893,6 @@ public partial class DictionaryEditorControl : UserControl
         else if (choice == MessageBoxResult.No)
         {
             _ = TranslateEntriesAsync(allActive, allowOverwrite: true);
-        }
-    }
-
-    private void RetranslateSelectedMenuItem_Click(object sender, RoutedEventArgs e)
-    {
-        if (_isTranslating || _document is null)
-            return;
-
-        IReadOnlyList<DictionaryEditorEntry> selectedAll = GetSelectedEntries();
-        DictionaryEditorEntry[] targets = selectedAll
-            .Where(IsRetranslatableEntry)
-            .ToArray();
-
-        bool includesIgnored = false;
-        if (targets.Length == 0)
-        {
-            targets = selectedAll
-                .Where(IsEditableWithOriginal)
-                .ToArray();
-            if (targets.Length == 0)
-            {
-                StatusTextBlock.Text = "选中项中没有可重新翻译的词条。";
-                return;
-            }
-            includesIgnored = true;
-        }
-
-        bool needsOverwrite = includesIgnored || targets.Any(entry => !IsPendingTranslation(entry));
-        if (!needsOverwrite)
-        {
-            _ = TranslateEntriesAsync(targets);
-            return;
-        }
-
-        string prompt = includesIgnored
-            ? $"选中的 {targets.Length} 个词条当前为「忽略」状态。是否仍要请求 AI 重新翻译并覆盖状态为「已翻译」？\n\n译文只回填编辑器，不会自动保存。"
-            : $"将请求 AI 重新翻译选中的 {targets.Length} 个词条并覆盖已有译文。译文只回填编辑器，不会自动保存；未通过校验的词条将保留原译文。是否继续？";
-
-        MessageBoxResult confirm = MessageBox.Show(OwnerWindow,
-            prompt,
-            "确认重新翻译选中词条",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Question);
-        if (confirm == MessageBoxResult.Yes)
-        {
-            _ = TranslateEntriesAsync(targets, allowOverwrite: true);
         }
     }
 
@@ -2036,10 +1982,6 @@ public partial class DictionaryEditorControl : UserControl
         entry.Stage >= 0 &&
         !string.IsNullOrWhiteSpace(entry.Original);
 
-    private static bool IsEditableWithOriginal(DictionaryEditorEntry entry) =>
-        entry.IsEditable &&
-        !string.IsNullOrWhiteSpace(entry.Original);
-
     /// <summary>
     /// Every translation run goes through the ordered window pipeline; the rules
     /// for how the dictionary is grouped live in <c>DictionaryEditorControl.Windows</c>.
@@ -2057,7 +1999,6 @@ public partial class DictionaryEditorControl : UserControl
         // Keep EntriesDataGrid enabled during translation so users can scroll and inspect
         // live results freely; only disable mutating context-menu actions.
         EditTranslationMenuItem.IsEnabled = enabled;
-        RetranslateSelectedMenuItem.IsEnabled = enabled;
         ClearTranslationMenuItem.IsEnabled = enabled;
         SetStagePendingMenuItem.IsEnabled = enabled;
         SetStageTranslatedMenuItem.IsEnabled = enabled;

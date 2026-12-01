@@ -46,7 +46,7 @@ public partial class BatchFileTranslationWindow : Window
             _pendingCount = progress.PendingCount;
             _translatedCount = progress.TranslatedCount;
             _activeCount = progress.ActiveCount;
-            _isSelected = progress.PendingCount > 0;
+            _isSelected = false;
             _runStatusText = progress.PendingCount == 0 ? "已完成" : "等待中";
         }
 
@@ -585,24 +585,6 @@ public partial class BatchFileTranslationWindow : Window
         CurrentView.Refresh();
     }
 
-    private void SelectAllIncomplete_Click(object sender, RoutedEventArgs e)
-    {
-        if (_isRunning) return;
-        _suppressSelectionRefresh = true;
-        try
-        {
-            foreach (BatchFileRow row in _fileRows)
-                row.IsSelected = row.PendingCount > 0;
-            RefreshAllFolderStates();
-        }
-        finally
-        {
-            _suppressSelectionRefresh = false;
-        }
-        UpdateSelectionSummary();
-        RefreshSelectedFilterIfActive();
-    }
-
     private void SelectVisible_Click(object sender, RoutedEventArgs e)
     {
         if (_isRunning) return;
@@ -1059,7 +1041,7 @@ public partial class BatchFileTranslationWindow : Window
             {
                 MessageBox.Show(
                     this,
-                    headline + "\n\n可切到「按文件」视图双击失败或部分完成文件直接跳转查看，或下次点「全选未完成」继续补翻。",
+                    headline + "\n\n可切到「按文件」视图双击失败或部分完成文件直接跳转查看，或在「未完成」筛选下点「全选」继续补翻。",
                     "多文件批量翻译结果",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
@@ -1093,7 +1075,6 @@ public partial class BatchFileTranslationWindow : Window
         StartButton.IsEnabled = !running;
         CancelRunButton.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
         CancelRunButton.IsEnabled = running;
-        SelectAllIncompleteButton.IsEnabled = !running;
         SelectVisibleButton.IsEnabled = !running;
         ClearSelectionButton.IsEnabled = !running;
         AutoSaveCheckBox.IsEnabled = !running;

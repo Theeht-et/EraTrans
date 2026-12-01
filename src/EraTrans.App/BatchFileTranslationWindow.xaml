@@ -1,0 +1,309 @@
+<Window x:Class="EraTrans.App.BatchFileTranslationWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="多文件批量翻译"
+        UseLayoutRounding="True"
+        Width="1000"
+        Height="690"
+        MinWidth="780"
+        MinHeight="520"
+        ResizeMode="CanResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="#F5F6F8"
+        Closing="Window_Closing">
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock Text="多文件批量翻译"
+                           FontSize="20"
+                           FontWeight="SemiBold"
+                           Foreground="#20242A" />
+                <TextBlock x:Name="ProviderSummaryTextBlock"
+                           Margin="0,4,0,0"
+                           FontSize="12"
+                           Foreground="#68717D"
+                           TextWrapping="Wrap" />
+            </StackPanel>
+            <TextBlock x:Name="SelectionSummaryTextBlock"
+                       Grid.Column="1"
+                       VerticalAlignment="Bottom"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       Foreground="#185A9D" />
+        </Grid>
+
+        <Grid Grid.Row="1" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="96" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Orientation="Horizontal" Margin="0,0,8,0" VerticalAlignment="Center">
+                <Button x:Name="FolderViewButton"
+                        Content="按文件夹"
+                        Height="30"
+                        Padding="12,0"
+                        Margin="0,0,4,0"
+                        Style="{StaticResource PrimaryButtonStyle}"
+                        ToolTip="按目录聚合展示，适合一段一段分目录汉化"
+                        Click="FolderViewButton_Click" />
+                <Button x:Name="FileViewButton"
+                        Content="按文件"
+                        Height="30"
+                        Padding="12,0"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        ToolTip="按单个字典文件明细展示"
+                        Click="FileViewButton_Click" />
+            </StackPanel>
+
+            <Grid Grid.Column="1">
+                <TextBox x:Name="SearchTextBox"
+                         Height="30"
+                         VerticalContentAlignment="Center"
+                         Padding="8,0"
+                         FontSize="12"
+                         TextChanged="SearchTextBox_TextChanged" />
+                <TextBlock x:Name="SearchPlaceholder"
+                           Text="搜索文件夹或文件路径…"
+                           Margin="10,0,0,0"
+                           VerticalAlignment="Center"
+                           FontSize="12"
+                           Foreground="#9AA3AE"
+                           IsHitTestVisible="False" />
+            </Grid>
+
+            <ComboBox x:Name="StatusFilterComboBox"
+                      Grid.Column="2"
+                      Height="30"
+                      Margin="8,0,0,0"
+                      VerticalContentAlignment="Center"
+                      FontSize="12"
+                      SelectionChanged="StatusFilterComboBox_SelectionChanged">
+                <ComboBoxItem Content="全部" Tag="all" />
+                <ComboBoxItem Content="未完成" Tag="incomplete" />
+                <ComboBoxItem Content="已完成" Tag="completed" />
+                <ComboBoxItem Content="已勾选" Tag="selected" />
+            </ComboBox>
+
+            <StackPanel Grid.Column="3"
+                        Orientation="Horizontal"
+                        Margin="8,0,0,0"
+                        VerticalAlignment="Center">
+                <Button x:Name="SelectVisibleButton"
+                        Content="全选"
+                        Height="30"
+                        Padding="12,0"
+                        Margin="0,0,6,0"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        ToolTip="全选当前筛选列表中的所有未完成项"
+                        Click="SelectVisible_Click" />
+                <Button x:Name="ClearSelectionButton"
+                        Content="清空勾选"
+                        Height="30"
+                        Padding="10,0"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Click="ClearSelection_Click" />
+            </StackPanel>
+        </Grid>
+
+        <Border x:Name="FolderScopeBanner"
+                Grid.Row="2"
+                Margin="0,0,0,8"
+                Padding="10,6"
+                Background="#EDF4FC"
+                BorderBrush="#B9D5F3"
+                BorderThickness="1"
+                CornerRadius="6"
+                Visibility="Collapsed">
+            <DockPanel LastChildFill="True">
+                <Button x:Name="ClearFolderScopeButton"
+                        DockPanel.Dock="Right"
+                        Content="查看全部目录"
+                        Height="24"
+                        Padding="10,0"
+                        FontSize="11.5"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Click="ClearFolderScopeButton_Click" />
+                <TextBlock x:Name="FolderScopeTextBlock"
+                           VerticalAlignment="Center"
+                           FontSize="12"
+                           Foreground="#132F4C"
+                           TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </Border>
+
+        <Border Grid.Row="3"
+                Padding="1"
+                Background="White"
+                BorderBrush="#E3E6EA"
+                BorderThickness="1"
+                CornerRadius="8">
+            <DataGrid x:Name="ItemsDataGrid"
+                      AutoGenerateColumns="False"
+                      CanUserAddRows="False"
+                      CanUserDeleteRows="False"
+                      HeadersVisibility="Column"
+                      GridLinesVisibility="Horizontal"
+                      RowHeaderWidth="0"
+                      SelectionUnit="FullRow"
+                      SelectionMode="Extended"
+                      IsReadOnly="True"
+                      EnableRowVirtualization="True"
+                      VirtualizingPanel.IsVirtualizing="True"
+                      VirtualizingPanel.VirtualizationMode="Recycling"
+                      BorderThickness="0"
+                      Background="White"
+                      RowStyle="{StaticResource AppDataGridRowStyle}"
+                      CellStyle="{StaticResource AppDataGridCellStyle}"
+                      ColumnHeaderStyle="{StaticResource AppDataGridColumnHeaderStyle}"
+                      PreviewMouseLeftButtonDown="ItemsDataGrid_PreviewMouseLeftButtonDown"
+                      PreviewMouseMove="ItemsDataGrid_PreviewMouseMove"
+                      PreviewMouseLeftButtonUp="ItemsDataGrid_PreviewMouseLeftButtonUp"
+                      LostMouseCapture="ItemsDataGrid_LostMouseCapture"
+                      PreviewKeyDown="ItemsDataGrid_PreviewKeyDown">
+                <DataGrid.ContextMenu>
+                    <ContextMenu x:Name="ItemsContextMenu" Opened="ItemsContextMenu_Opened">
+                        <MenuItem x:Name="OpenItemActionMenuItem"
+                                  Header="查看该目录文件"
+                                  Click="OpenItemActionMenuItem_Click" />
+                    </ContextMenu>
+                </DataGrid.ContextMenu>
+                <DataGrid.Columns>
+                    <DataGridTemplateColumn Header="选择" Width="52" CanUserSort="False">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <CheckBox IsChecked="{Binding SelectionState, Mode=OneWay}"
+                                          IsThreeState="{Binding IsThreeState}"
+                                          IsEnabled="{Binding CanSelect}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center"
+                                          IsHitTestVisible="False" />
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn x:Name="PathColumn"
+                                        Header="文件夹"
+                                        Binding="{Binding DisplayPath}"
+                                        IsReadOnly="True"
+                                        Width="2.2*" />
+                    <DataGridTextColumn x:Name="FileCountColumn"
+                                        Header="未完成/总文件"
+                                        Binding="{Binding FileCountDisplay}"
+                                        IsReadOnly="True"
+                                        Width="104">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="{x:Type TextBlock}">
+                                <Setter Property="HorizontalAlignment" Value="Center" />
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                                <Setter Property="Foreground" Value="#59636F" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="待翻条数"
+                                        Binding="{Binding PendingCount}"
+                                        IsReadOnly="True"
+                                        Width="82">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="{x:Type TextBlock}">
+                                <Setter Property="HorizontalAlignment" Value="Center" />
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="当前进度"
+                                        Binding="{Binding ProgressDisplay}"
+                                        IsReadOnly="True"
+                                        Width="108">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="{x:Type TextBlock}">
+                                <Setter Property="HorizontalAlignment" Value="Center" />
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                                <Setter Property="Foreground" Value="#59636F" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="批量任务状态"
+                                        Binding="{Binding RunStatusText}"
+                                        IsReadOnly="True"
+                                        Width="1.5*" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </Border>
+
+        <Border Grid.Row="4"
+                Margin="0,12,0,0"
+                Padding="12,10"
+                Background="White"
+                BorderBrush="#E3E6EA"
+                BorderThickness="1"
+                CornerRadius="8">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                    <CheckBox x:Name="AutoSaveCheckBox"
+                              Content="每完成一个文件自动保存（推荐，支持断点续翻）"
+                              IsChecked="True"
+                              Margin="0,0,18,0"
+                              Foreground="#39414A" />
+                    <CheckBox x:Name="FallbackFixedBatchCheckBox"
+                              Content="缺少分组文件时自动回退按行分批（每批 12 条）"
+                              IsChecked="True"
+                              Foreground="#39414A" />
+                </StackPanel>
+                <ProgressBar x:Name="OverallProgressBar"
+                             Height="8"
+                             Minimum="0"
+                             Maximum="100"
+                             Value="0"
+                             Foreground="#1971C2"
+                             Background="#E9ECEF"
+                             BorderThickness="0" />
+                <TextBlock x:Name="RunStatusTextBlock"
+                           Margin="0,6,0,0"
+                           FontSize="12"
+                           Foreground="#59636F"
+                           TextWrapping="Wrap"
+                           Text="点击任意行即可勾选，按住左键上下拖动可批量刷选；双击文件夹可切到按文件视图微调，双击文件可在主编辑器打开。" />
+            </StackPanel>
+        </Border>
+
+        <DockPanel Grid.Row="5" Margin="0,12,0,0" LastChildFill="False">
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="StartButton"
+                        Content="开始批量翻译"
+                        Height="34"
+                        Padding="16,0"
+                        Margin="0,0,8,0"
+                        Style="{StaticResource PrimaryButtonStyle}"
+                        Click="StartButton_Click" />
+                <Button x:Name="CancelRunButton"
+                        Content="取消批量翻译"
+                        Height="34"
+                        Padding="14,0"
+                        Visibility="Collapsed"
+                        Style="{StaticResource DangerButtonStyle}"
+                        Click="CancelRunButton_Click" />
+            </StackPanel>
+            <Button DockPanel.Dock="Right"
+                    Content="关闭"
+                    Width="78"
+                    Height="34"
+                    IsCancel="True" />
+        </DockPanel>
+    </Grid>
+</Window>

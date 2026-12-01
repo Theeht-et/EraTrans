@@ -1710,6 +1710,7 @@ public partial class DictionaryEditorControl : UserControl
         ProgressStatsMenuItem.IsEnabled = !_isTranslating && _allDictionaryFiles.Count > 0;
         TranslateSelectedButton.IsEnabled = hasDocument && !_isTranslating;
         TranslatePendingButton.IsEnabled = hasDocument && !_isTranslating;
+        BatchTranslateFilesButton.IsEnabled = _allDictionaryFiles.Count > 0 && !_isTranslating;
         CancelTranslationButton.IsEnabled = _isTranslating;
         CancelTranslationButton.Visibility = _isTranslating ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -1817,6 +1818,48 @@ public partial class DictionaryEditorControl : UserControl
         }
     }
 
+    private void BatchTranslateFilesButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isTranslating || _allDictionaryFiles.Count == 0)
+            return;
+
+        if (!ResolvePendingDocument("启动多文件批量翻译", reloadWhenDiscarded: false))
+            return;
+
+        if (!TryGetTranslationProfile(out AiProviderProfile? profile))
+            return;
+
+        // Ensure every file has a fresh progress record before opening the selector.
+        BuildCurrentWorkspaceProgress();
+
+        var window = new BatchFileTranslationWindow(
+            profile!,
+            _dictionaryDirectory,
+            _gameDirectory,
+            _allDictionaryFiles,
+            _progressByFullPath,
+            _settings,
+            _translationService,
+            _activeGlossary)
+        {
+            Owner = OwnerWindow
+        };
+
+        window.ShowDialog();
+
+        if (window.HasAnySavedChanges)
+        {
+            string? targetRelativePath = !string.IsNullOrWhiteSpace(window.SelectedFileToNavigate)
+                ? window.SelectedFileToNavigate
+                : _currentFile?.RelativePath;
+            RefreshDictionaryFiles(targetRelativePath);
+        }
+        else if (!string.IsNullOrWhiteSpace(window.SelectedFileToNavigate))
+        {
+            NavigateToDictionaryFile(window.SelectedFileToNavigate);
+        }
+    }
+
     private static bool IsPendingTranslation(DictionaryEditorEntry entry) =>
         entry.IsEditable &&
         entry.Stage == 0 &&
@@ -1845,6 +1888,7 @@ public partial class DictionaryEditorControl : UserControl
         ProgressStatsMenuItem.IsEnabled = enabled && _allDictionaryFiles.Count > 0;
         TranslateSelectedButton.IsEnabled = enabled && _document is not null;
         TranslatePendingButton.IsEnabled = enabled && _document is not null;
+        BatchTranslateFilesButton.IsEnabled = enabled && _allDictionaryFiles.Count > 0;
         CancelTranslationButton.IsEnabled = !enabled;
         CancelTranslationButton.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
     }

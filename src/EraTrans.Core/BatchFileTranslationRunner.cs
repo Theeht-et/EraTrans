@@ -65,9 +65,10 @@ public sealed record BatchFileTranslationSummary(
 }
 
 /// <summary>
-/// Executes multi-file batch AI translation sequentially across files while running
-/// windows concurrently inside each file. Automatically saves each finished file so
-/// long runs support clean pause/cancel and resume without losing progress.
+/// Executes multi-file batch AI translation using a global concurrency pool across
+/// multiple active files so small files saturate all configured concurrency slots
+/// without ever exceeding the provider concurrency cap. Each file auto-saves
+/// immediately when finished for clean pause/cancel and resume.
 /// </summary>
 public sealed class BatchFileTranslationRunner
 {
@@ -104,77 +105,131 @@ public sealed class BatchFileTranslationRunner
         ArgumentNullException.ThrowIfNull(options);
         AiProviderProfileValidator.Validate(profile);
 
-        var outcomes = new List<BatchFileOutcome>(files.Count);
-        bool cancelled = false;
+        if (files.Count == 0)
+        {
+            return new BatchFileTranslationSummary(Array.Empty<BatchFileOutcome>(), Cancelled: false, AbortedByFatalError: false);
+        }
+
+        int concurrency = Math.Max(1, options.Concurrency);
+        int fileWorkerCount = Math.Min(concurrency, files.Count);
+
+        var outcomes = new BatchFileOutcome?[files.Count];
+        using var requestSlots = new SemaphoreSlim(concurrency, concurrency);
+        using var runCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+        object runGate = new();
         bool abortedByFatal = false;
         string? fatalErrorMessage = null;
         int consecutiveFatalFailures = 0;
+        int nextFileIndex = -1;
 
-        for (int fileIndex = 0; fileIndex < files.Count; fileIndex++)
+        async Task FileWorkerAsync()
         {
-            DictionaryEditorFile file = files[fileIndex];
-            if (cancellationToken.IsCancellationRequested)
+            while (true)
             {
-                cancelled = true;
-                outcomes.Add(new BatchFileOutcome(
-                    file.FullPath, file.RelativePath, BatchFileItemStatus.Cancelled,
-                    0, 0, 0, 0, 0, Saved: false, ErrorMessage: "已取消"));
-                progress?.Report(new BatchFileProgressUpdate(
-                    fileIndex, files.Count, file.FullPath, file.RelativePath,
-                    BatchFileItemStatus.Cancelled, 0, 0, 0, 0, 0, "已取消"));
-                continue;
-            }
+                int fileIndex = Interlocked.Increment(ref nextFileIndex);
+                if (fileIndex >= files.Count)
+                    break;
 
-            if (abortedByFatal)
-            {
-                outcomes.Add(new BatchFileOutcome(
-                    file.FullPath, file.RelativePath, BatchFileItemStatus.Skipped,
-                    0, 0, 0, 0, 0, Saved: false, ErrorMessage: "因连续致命接口错误已中止"));
-                continue;
-            }
-
-            BatchFileOutcome outcome = await TranslateSingleFileAsync(
-                profile,
-                file,
-                fileIndex,
-                files.Count,
-                options,
-                glossary,
-                progress,
-                cancellationToken);
-            outcomes.Add(outcome);
-
-            if (outcome.Status == BatchFileItemStatus.Cancelled)
-            {
-                cancelled = true;
-                continue;
-            }
-
-            if (outcome.Status == BatchFileItemStatus.Failed &&
-                IsFatalProviderError(outcome.ErrorMessage))
-            {
-                abortedByFatal = true;
-                fatalErrorMessage = outcome.ErrorMessage;
-                continue;
-            }
-
-            if (outcome.AppliedLines > 0)
-            {
-                consecutiveFatalFailures = 0;
-            }
-            else if (outcome.Status == BatchFileItemStatus.Failed)
-            {
-                consecutiveFatalFailures++;
-                if (options.MaxConsecutiveFatalErrors > 0 &&
-                    consecutiveFatalFailures >= options.MaxConsecutiveFatalErrors)
+                DictionaryEditorFile file = files[fileIndex];
+                if (cancellationToken.IsCancellationRequested)
                 {
-                    abortedByFatal = true;
-                    fatalErrorMessage = $"连续 {consecutiveFatalFailures} 个文件全部失败，已自动中止批量队列。最近错误：{outcome.ErrorMessage}";
+                    outcomes[fileIndex] = new BatchFileOutcome(
+                        file.FullPath, file.RelativePath, BatchFileItemStatus.Cancelled,
+                        0, 0, 0, 0, 0, Saved: false, ErrorMessage: "已取消");
+                    progress?.Report(new BatchFileProgressUpdate(
+                        fileIndex, files.Count, file.FullPath, file.RelativePath,
+                        BatchFileItemStatus.Cancelled, 0, 0, 0, 0, 0, "已取消"));
+                    continue;
+                }
+
+                bool alreadyAborted;
+                lock (runGate)
+                {
+                    alreadyAborted = abortedByFatal;
+                }
+
+                if (alreadyAborted)
+                {
+                    outcomes[fileIndex] = new BatchFileOutcome(
+                        file.FullPath, file.RelativePath, BatchFileItemStatus.Skipped,
+                        0, 0, 0, 0, 0, Saved: false, ErrorMessage: "因连续致命接口错误已中止");
+                    progress?.Report(new BatchFileProgressUpdate(
+                        fileIndex, files.Count, file.FullPath, file.RelativePath,
+                        BatchFileItemStatus.Skipped, 0, 0, 0, 0, 0, "因接口错误已跳过"));
+                    continue;
+                }
+
+                BatchFileOutcome outcome = await TranslateSingleFileAsync(
+                    profile,
+                    file,
+                    fileIndex,
+                    files.Count,
+                    options,
+                    glossary,
+                    progress,
+                    requestSlots,
+                    concurrency,
+                    cancellationToken,
+                    runCts.Token);
+                outcomes[fileIndex] = outcome;
+
+                if (outcome.Status == BatchFileItemStatus.Cancelled)
+                    continue;
+
+                bool shouldAbortNow = false;
+                lock (runGate)
+                {
+                    if (outcome.Status == BatchFileItemStatus.Failed &&
+                        IsFatalProviderError(outcome.ErrorMessage))
+                    {
+                        if (!abortedByFatal)
+                        {
+                            abortedByFatal = true;
+                            fatalErrorMessage = outcome.ErrorMessage;
+                            shouldAbortNow = true;
+                        }
+                    }
+                    else if (outcome.AppliedLines > 0)
+                    {
+                        consecutiveFatalFailures = 0;
+                    }
+                    else if (outcome.Status == BatchFileItemStatus.Failed)
+                    {
+                        consecutiveFatalFailures++;
+                        if (options.MaxConsecutiveFatalErrors > 0 &&
+                            consecutiveFatalFailures >= options.MaxConsecutiveFatalErrors &&
+                            !abortedByFatal)
+                        {
+                            abortedByFatal = true;
+                            fatalErrorMessage = $"连续 {consecutiveFatalFailures} 个文件全部失败，已自动中止批量队列。最近错误：{outcome.ErrorMessage}";
+                            shouldAbortNow = true;
+                        }
+                    }
+                }
+
+                if (shouldAbortNow)
+                {
+                    runCts.Cancel();
                 }
             }
         }
 
-        return new BatchFileTranslationSummary(outcomes, cancelled, abortedByFatal, fatalErrorMessage);
+        Task[] fileWorkers = Enumerable.Range(0, fileWorkerCount)
+            .Select(_ => FileWorkerAsync())
+            .ToArray();
+        await Task.WhenAll(fileWorkers);
+
+        BatchFileOutcome[] finalOutcomes = outcomes
+            .Select((outcome, idx) => outcome ?? new BatchFileOutcome(
+                files[idx].FullPath, files[idx].RelativePath, BatchFileItemStatus.Skipped,
+                0, 0, 0, 0, 0, Saved: false, ErrorMessage: "未执行"))
+            .ToArray();
+
+        bool cancelled = cancellationToken.IsCancellationRequested ||
+                         finalOutcomes.Any(f => f.Status == BatchFileItemStatus.Cancelled);
+
+        return new BatchFileTranslationSummary(finalOutcomes, cancelled, abortedByFatal, fatalErrorMessage);
     }
 
     private async Task<BatchFileOutcome> TranslateSingleFileAsync(
@@ -185,7 +240,10 @@ public sealed class BatchFileTranslationRunner
         BatchFileTranslationOptions options,
         IReadOnlyList<VariableGlossaryEntry>? glossary,
         IProgress<BatchFileProgressUpdate>? progress,
-        CancellationToken cancellationToken)
+        SemaphoreSlim globalRequestSlots,
+        int maxConcurrency,
+        CancellationToken userCancellationToken,
+        CancellationToken linkedToken)
     {
         DictionaryEditorDocument document;
         try
@@ -238,7 +296,7 @@ public sealed class BatchFileTranslationRunner
             $"正在翻译（0/{windows.Count} 窗）"));
 
         Dictionary<int, DictionaryEditorEntry> entriesByIndex = document.Entries.ToDictionary(e => e.Index);
-        int concurrency = Math.Clamp(options.Concurrency, 1, Math.Max(1, windows.Count));
+        int windowWorkerCount = Math.Clamp(maxConcurrency, 1, Math.Max(1, windows.Count));
         var queue = new ConcurrentQueue<TranslationWindow>(windows);
         object syncGate = new();
 
@@ -250,17 +308,18 @@ public sealed class BatchFileTranslationRunner
         string? lastError = null;
         bool wasCancelled = false;
 
-        async Task WorkerAsync()
+        async Task WindowWorkerAsync()
         {
             while (queue.TryDequeue(out TranslationWindow? window))
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                linkedToken.ThrowIfCancellationRequested();
 
                 WindowTranslationOutcome? outcome = null;
+                await globalRequestSlots.WaitAsync(linkedToken);
                 try
                 {
                     outcome = await _translationService.TranslateWindowAsync(
-                        profile, window, reasoning: null, glossary, cancellationToken);
+                        profile, window, reasoning: null, glossary, linkedToken);
                     lock (syncGate)
                     {
                         appliedLines += ApplyWindowResults(outcome, entriesByIndex, ref skippedLines);
@@ -279,14 +338,19 @@ public sealed class BatchFileTranslationRunner
                         lastError = ex.Message;
                     }
                 }
+                finally
+                {
+                    globalRequestSlots.Release();
+                }
 
                 if (outcome is not null && outcome.MissingIds.Count > 0)
                 {
                     WindowTranslationOutcome? retryOutcome = null;
+                    await globalRequestSlots.WaitAsync(linkedToken);
                     try
                     {
                         retryOutcome = await _translationService.RetryWindowInSessionAsync(
-                            profile, window, outcome, reasoning: null, glossary, cancellationToken);
+                            profile, window, outcome, reasoning: null, glossary, linkedToken);
                         lock (syncGate)
                         {
                             appliedLines += ApplyWindowResults(retryOutcome, entriesByIndex, ref skippedLines);
@@ -303,6 +367,10 @@ public sealed class BatchFileTranslationRunner
                             failedRequests++;
                             lastError = ex.Message;
                         }
+                    }
+                    finally
+                    {
+                        globalRequestSlots.Release();
                     }
 
                     int remaining = retryOutcome?.MissingIds.Count ?? outcome.MissingIds.Count;
@@ -336,8 +404,8 @@ public sealed class BatchFileTranslationRunner
 
         try
         {
-            Task[] workers = Enumerable.Range(0, concurrency)
-                .Select(_ => WorkerAsync())
+            Task[] workers = Enumerable.Range(0, windowWorkerCount)
+                .Select(_ => WindowWorkerAsync())
                 .ToArray();
             await Task.WhenAll(workers);
         }
@@ -363,7 +431,9 @@ public sealed class BatchFileTranslationRunner
         BatchFileItemStatus finalStatus;
         if (wasCancelled)
         {
-            finalStatus = BatchFileItemStatus.Cancelled;
+            finalStatus = userCancellationToken.IsCancellationRequested
+                ? BatchFileItemStatus.Cancelled
+                : (appliedLines > 0 ? BatchFileItemStatus.Partial : BatchFileItemStatus.Skipped);
         }
         else if (appliedLines == 0 && (failedRequests > 0 || unresolvedLines > 0))
         {
@@ -383,6 +453,7 @@ public sealed class BatchFileTranslationRunner
             BatchFileItemStatus.Completed => $"已完成（回填 {appliedLines} 行{(saved ? "，已保存" : "")}）",
             BatchFileItemStatus.Partial => $"部分完成（回填 {appliedLines} 行，未通过 {unresolvedLines} 行{(saved ? "，已保存" : "")}）",
             BatchFileItemStatus.Cancelled => $"已取消（已回填 {appliedLines} 行{(saved ? "，已保存" : "")}）",
+            BatchFileItemStatus.Skipped => "因致命接口错误已中止",
             _ => lastError ?? "翻译失败"
         };
 

@@ -120,7 +120,12 @@ public sealed class BatchFileTranslationRunnerTests : IDisposable
         using var cts = new CancellationTokenSource();
         var client = new EchoTranslateClient(onAfterFirstCall: () => cts.Cancel());
         var runner = new BatchFileTranslationRunner(new AiTranslationService(client));
-        var options = new BatchFileTranslationOptions(dictDir, gameDir, EnableSemanticGrouping: false, AutoSaveEachFile: true);
+        var options = new BatchFileTranslationOptions(
+            dictDir,
+            gameDir,
+            EnableSemanticGrouping: false,
+            AutoSaveEachFile: true,
+            Concurrency: 1);
 
         BatchFileTranslationSummary summary = await runner.RunAsync(
             CreateProfile(),
@@ -136,6 +141,40 @@ public sealed class BatchFileTranslationRunnerTests : IDisposable
         var editor = new DictionaryEditorService();
         Assert.Equal("译:最初", editor.Load(file1).Entries[0].Translation);
         Assert.Equal(string.Empty, editor.Load(file2).Entries[0].Translation);
+    }
+
+    [Fact]
+    public async Task RunAsync_TranslatesSmallFilesConcurrently_RespectingGlobalConcurrencyCap()
+    {
+        string dictDir = Path.Combine(_tempRoot, "字典");
+        string gameDir = Path.Combine(_tempRoot, "Game");
+        Directory.CreateDirectory(Path.Combine(dictDir, "ERB"));
+        Directory.CreateDirectory(gameDir);
+
+        var files = new List<DictionaryEditorFile>();
+        for (int i = 0; i < 6; i++)
+        {
+            string path = WriteDictionary(
+                Path.Combine(dictDir, "ERB", $"Small_{i}.json"),
+                ($"文本ERB\\Small_{i}.00001", $"セリフ{i}", "", 0));
+            files.Add(new DictionaryEditorFile(path, $@"ERB\Small_{i}.json"));
+        }
+
+        var client = new EchoTranslateClient(delayMs: 60);
+        var runner = new BatchFileTranslationRunner(new AiTranslationService(client));
+        var options = new BatchFileTranslationOptions(
+            dictDir,
+            gameDir,
+            EnableSemanticGrouping: false,
+            AutoSaveEachFile: true,
+            Concurrency: 3);
+
+        BatchFileTranslationSummary summary = await runner.RunAsync(CreateProfile(), files, options);
+
+        Assert.Equal(6, summary.CompletedFileCount);
+        Assert.Equal(6, summary.TotalAppliedLines);
+        Assert.True(client.MaxInFlight >= 2, $"Expected cross-file concurrency >= 2, got {client.MaxInFlight}");
+        Assert.True(client.MaxInFlight <= 3, $"Expected concurrency cap <= 3, got {client.MaxInFlight}");
     }
 
     private static AiProviderProfile CreateProfile() => new()
@@ -165,40 +204,71 @@ public sealed class BatchFileTranslationRunnerTests : IDisposable
 
     private sealed class EchoTranslateClient(
         string? failOnSubstring = null,
-        Action? onAfterFirstCall = null) : IAiChatCompletionClient
+        Action? onAfterFirstCall = null,
+        int delayMs = 0) : IAiChatCompletionClient
     {
         private int _calls;
+        private int _inFlight;
+        private int _maxInFlight;
 
-        public Task<string> CompleteAsync(
+        public int MaxInFlight => Volatile.Read(ref _maxInFlight);
+
+        public async Task<string> CompleteAsync(
             AiProviderProfile profile,
             string systemPrompt,
             string userPrompt,
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!string.IsNullOrEmpty(failOnSubstring) &&
-                userPrompt.Contains(failOnSubstring, StringComparison.Ordinal))
+            int current = Interlocked.Increment(ref _inFlight);
+            UpdateMaxInFlight(current);
+            try
             {
-                throw new InvalidOperationException("模拟接口异常");
-            }
+                if (delayMs > 0)
+                {
+                    await Task.Delay(delayMs, cancellationToken);
+                }
 
-            using JsonDocument doc = JsonDocument.Parse(userPrompt);
-            var result = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (JsonElement line in doc.RootElement.GetProperty("lines").EnumerateArray())
+                if (!string.IsNullOrEmpty(failOnSubstring) &&
+                    userPrompt.Contains(failOnSubstring, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("模拟接口异常");
+                }
+
+                using JsonDocument doc = JsonDocument.Parse(userPrompt);
+                var result = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (JsonElement line in doc.RootElement.GetProperty("lines").EnumerateArray())
+                {
+                    if (line.GetProperty("do").GetInt32() != 1)
+                        continue;
+                    string id = line.GetProperty("id").GetString()!;
+                    string text = line.GetProperty("text").GetString()!;
+                    result[id] = "译:" + text;
+                }
+
+                if (Interlocked.Increment(ref _calls) == 1)
+                {
+                    onAfterFirstCall?.Invoke();
+                }
+
+                return JsonSerializer.Serialize(result);
+            }
+            finally
             {
-                if (line.GetProperty("do").GetInt32() != 1)
-                    continue;
-                string id = line.GetProperty("id").GetString()!;
-                string text = line.GetProperty("text").GetString()!;
-                result[id] = "译:" + text;
+                Interlocked.Decrement(ref _inFlight);
             }
+        }
 
-            if (Interlocked.Increment(ref _calls) == 1)
+        private void UpdateMaxInFlight(int candidate)
+        {
+            while (true)
             {
-                onAfterFirstCall?.Invoke();
+                int observed = Volatile.Read(ref _maxInFlight);
+                if (candidate <= observed)
+                    return;
+                if (Interlocked.CompareExchange(ref _maxInFlight, candidate, observed) == observed)
+                    return;
             }
-
-            return Task.FromResult(JsonSerializer.Serialize(result));
         }
     }
 }

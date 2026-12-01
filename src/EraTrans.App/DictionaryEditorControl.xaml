@@ -405,6 +405,9 @@
                                   EnableColumnVirtualization="True"
                                   ScrollViewer.HorizontalScrollBarVisibility="Auto"
                                   ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                  RowStyle="{StaticResource AppDataGridRowStyle}"
+                                  CellStyle="{StaticResource AppDataGridCellStyle}"
+                                  ColumnHeaderStyle="{StaticResource AppDataGridColumnHeaderStyle}"
                                   SelectionChanged="EntriesDataGrid_SelectionChanged"
                                   MouseDoubleClick="EntriesDataGrid_MouseDoubleClick">
                             <DataGrid.ContextMenu>
@@ -430,51 +433,6 @@
                                               Click="SetSelectedStageMenuItem_Click" />
                                 </ContextMenu>
                             </DataGrid.ContextMenu>
-                            <DataGrid.RowStyle>
-                                <Style TargetType="{x:Type DataGridRow}">
-                                    <Setter Property="Background" Value="White" />
-                                    <Setter Property="Foreground" Value="#20242A" />
-                                    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-                                    <Style.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter Property="Background" Value="#F3F6FA" />
-                                        </Trigger>
-                                        <Trigger Property="IsSelected" Value="True">
-                                            <Setter Property="Background" Value="#DCEBFA" />
-                                            <Setter Property="Foreground" Value="#132F4C" />
-                                        </Trigger>
-                                        <MultiTrigger>
-                                            <MultiTrigger.Conditions>
-                                                <Condition Property="IsSelected" Value="True" />
-                                                <Condition Property="Selector.IsSelectionActive" Value="False" />
-                                            </MultiTrigger.Conditions>
-                                            <Setter Property="Background" Value="#E8ECF0" />
-                                            <Setter Property="Foreground" Value="#20242A" />
-                                        </MultiTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </DataGrid.RowStyle>
-                            <DataGrid.CellStyle>
-                                <Style TargetType="{x:Type DataGridCell}">
-                                    <Setter Property="Background" Value="Transparent" />
-                                    <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridRow}}" />
-                                    <Setter Property="BorderThickness" Value="0" />
-                                    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-                                    <Style.Triggers>
-                                        <Trigger Property="IsSelected" Value="True">
-                                            <Setter Property="Background" Value="Transparent" />
-                                            <Setter Property="BorderBrush" Value="Transparent" />
-                                            <Setter Property="BorderThickness" Value="0" />
-                                            <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridRow}}" />
-                                        </Trigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </DataGrid.CellStyle>
-                            <DataGrid.ColumnHeaderStyle>
-                                <Style TargetType="{x:Type DataGridColumnHeader}">
-                                    <Setter Property="HorizontalContentAlignment" Value="Center" />
-                                </Style>
-                            </DataGrid.ColumnHeaderStyle>
                             <DataGrid.Columns>
                                 <DataGridTemplateColumn Header="编号" Width="56" IsReadOnly="True">
                                     <DataGridTemplateColumn.CellTemplate>

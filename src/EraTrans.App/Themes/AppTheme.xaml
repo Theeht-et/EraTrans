@@ -32,7 +32,7 @@
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="Bd" Property="Background" Value="#E4EAF1" />
                             <Setter TargetName="Bd" Property="BorderBrush" Value="#D5DDE6" />
-                            <Setter Property="Foreground" Value="#8E9AA8" />
+                            <Setter TargetName="Bd" Property="Foreground" Value="#8E9AA8" />
                             <Setter Property="Cursor" Value="Arrow" />
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -71,7 +71,7 @@
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="Bd" Property="Background" Value="#F5F6F8" />
                             <Setter TargetName="Bd" Property="BorderBrush" Value="#E3E6EA" />
-                            <Setter Property="Foreground" Value="#9AA3AE" />
+                            <Setter TargetName="Bd" Property="Foreground" Value="#9AA3AE" />
                             <Setter Property="Cursor" Value="Arrow" />
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -110,7 +110,7 @@
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="Bd" Property="Background" Value="#F1DADA" />
                             <Setter TargetName="Bd" Property="BorderBrush" Value="#E6C5C5" />
-                            <Setter Property="Foreground" Value="#A88989" />
+                            <Setter TargetName="Bd" Property="Foreground" Value="#A88989" />
                             <Setter Property="Cursor" Value="Arrow" />
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -149,7 +149,7 @@
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="Bd" Property="Background" Value="#F8F9FA" />
                             <Setter TargetName="Bd" Property="BorderBrush" Value="#E8E4E4" />
-                            <Setter Property="Foreground" Value="#B89B9B" />
+                            <Setter TargetName="Bd" Property="Foreground" Value="#B89B9B" />
                             <Setter Property="Cursor" Value="Arrow" />
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -511,22 +511,36 @@
                                 CornerRadius="4"
                                 VerticalAlignment="Center"
                                 SnapsToDevicePixels="True">
-                            <Path x:Name="CheckMark"
-                                  Data="M 1.5,5.5 L 4.5,8.5 L 10.5,2.5"
-                                  Stroke="White"
-                                  StrokeThickness="1.8"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round"
-                                  StrokeLineJoin="Round"
-                                  HorizontalAlignment="Center"
-                                  VerticalAlignment="Center"
-                                  Visibility="Collapsed" />
+                            <Grid>
+                                <Path x:Name="CheckMark"
+                                      Data="M 1.5,5.5 L 4.5,8.5 L 10.5,2.5"
+                                      Stroke="White"
+                                      StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      Visibility="Collapsed" />
+                                <Border x:Name="IndeterminateMark"
+                                        Width="8"
+                                        Height="2"
+                                        CornerRadius="1"
+                                        Background="White"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Visibility="Collapsed" />
+                            </Grid>
                         </Border>
-                        <ContentPresenter Margin="7,0,0,0"
+                        <ContentPresenter x:Name="ContentSite"
+                                          Margin="7,0,0,0"
                                           VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                           RecognizesAccessKey="True" />
                     </StackPanel>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="HasContent" Value="False">
+                            <Setter TargetName="ContentSite" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Box" Property="BorderBrush" Value="#1971C2" />
                         </Trigger>
@@ -534,6 +548,11 @@
                             <Setter TargetName="Box" Property="Background" Value="#1971C2" />
                             <Setter TargetName="Box" Property="BorderBrush" Value="#1971C2" />
                             <Setter TargetName="CheckMark" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="{x:Null}">
+                            <Setter TargetName="Box" Property="Background" Value="#1971C2" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="#1971C2" />
+                            <Setter TargetName="IndeterminateMark" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="Box" Property="Background" Value="#F1F3F5" />
@@ -636,5 +655,48 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+
+    <!-- ==================== Shared DataGrid Styles ==================== -->
+    <Style x:Key="AppDataGridRowStyle" TargetType="{x:Type DataGridRow}">
+        <Setter Property="Background" Value="White" />
+        <Setter Property="Foreground" Value="#20242A" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="#F3F6FA" />
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+                <Setter Property="Background" Value="#DCEBFA" />
+                <Setter Property="Foreground" Value="#132F4C" />
+            </Trigger>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsSelected" Value="True" />
+                    <Condition Property="Selector.IsSelectionActive" Value="False" />
+                </MultiTrigger.Conditions>
+                <Setter Property="Background" Value="#E8ECF0" />
+                <Setter Property="Foreground" Value="#20242A" />
+            </MultiTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="AppDataGridCellStyle" TargetType="{x:Type DataGridCell}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridRow}}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Style.Triggers>
+            <Trigger Property="IsSelected" Value="True">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderBrush" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridRow}}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="AppDataGridColumnHeaderStyle" TargetType="{x:Type DataGridColumnHeader}">
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
 </ResourceDictionary>

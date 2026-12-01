@@ -406,6 +406,100 @@ public sealed class DictionaryEditorServiceTests
         Assert.Equal(invalid, File.ReadAllText(path));
     }
 
+    [Fact]
+    public void TryApplyAiTranslation_RespectsAllowOverwriteFlag_AndPreservesReadOnlyVariables()
+    {
+        string root = CreateTempDirectory();
+        string path = Path.Combine(root, "retranslate.json");
+        Write(path,
+            """
+            [
+              {
+                "key": "文本ERB\\TEST00001",
+                "original": "おはよう",
+                "translation": "旧译文",
+                "stage": 1
+              },
+              {
+                "key": "变量ERB\\TEST00002",
+                "original": "VAR",
+                "translation": "旧变量",
+                "stage": 1
+              }
+            ]
+            """);
+
+        DictionaryEditorDocument document = new DictionaryEditorService().Load(path);
+        DictionaryEditorEntry textEntry = document.Entries[0];
+        DictionaryEditorEntry varEntry = document.Entries[1];
+
+        // Default mode refuses to overwrite existing translations.
+        Assert.False(textEntry.TryApplyAiTranslation(textEntry.Key, textEntry.Original, "新译文"));
+        Assert.Equal("旧译文", textEntry.Translation);
+        Assert.False(document.IsDirty);
+
+        // Overwrite mode replaces existing translation and keeps stage = 1.
+        Assert.True(textEntry.TryApplyAiTranslation(textEntry.Key, textEntry.Original, "新译文", allowOverwrite: true));
+        Assert.Equal("新译文", textEntry.Translation);
+        Assert.Equal(1, textEntry.Stage);
+        Assert.True(document.IsDirty);
+
+        // Read-only variables cannot be overwritten even with allowOverwrite = true.
+        Assert.False(varEntry.TryApplyAiTranslation(varEntry.Key, varEntry.Original, "改变量", allowOverwrite: true));
+        Assert.Equal("旧变量", varEntry.Translation);
+    }
+
+    [Fact]
+    public void ResetToUntranslated_ClearsTranslationAndResetsStageToZero()
+    {
+        string root = CreateTempDirectory();
+        string path = Path.Combine(root, "reset.json");
+        Write(path,
+            """
+            [
+              {
+                "key": "文本ERB\\TEST00001",
+                "original": "おはよう",
+                "translation": "旧译文",
+                "stage": 1
+              },
+              {
+                "key": "文本ERB\\TEST00002",
+                "original": "こんにちは",
+                "translation": "",
+                "stage": 0
+              },
+              {
+                "key": "变量ERB\\TEST00003",
+                "original": "VAR",
+                "translation": "VAR",
+                "stage": 1
+              }
+            ]
+            """);
+
+        DictionaryEditorDocument document = new DictionaryEditorService().Load(path);
+        DictionaryEditorEntry translated = document.Entries[0];
+        DictionaryEditorEntry alreadyPending = document.Entries[1];
+        DictionaryEditorEntry variable = document.Entries[2];
+
+        Assert.False(alreadyPending.ResetToUntranslated());
+        Assert.False(document.IsDirty);
+
+        Assert.True(translated.ResetToUntranslated());
+        Assert.Equal(string.Empty, translated.Translation);
+        Assert.Equal(0, translated.Stage);
+        Assert.Equal("未翻译", translated.StageDescription);
+        Assert.True(document.IsDirty);
+
+        Assert.Throws<InvalidOperationException>(() => variable.ResetToUntranslated());
+
+        document.Save();
+        JArray saved = JArray.Parse(File.ReadAllText(path));
+        Assert.Equal(string.Empty, (string?)saved[0]["translation"]);
+        Assert.Equal(0, (int?)saved[0]["stage"]);
+    }
+
     [Theory]
     [InlineData("文本ERB\\OPENING00001", true)]
     [InlineData("变量ERB\\OPENING00001", false)]

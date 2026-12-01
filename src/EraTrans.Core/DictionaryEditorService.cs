@@ -321,11 +321,10 @@ public sealed class DictionaryEditorEntry : INotifyPropertyChanged
     public bool TryApplyAiTranslation(
         string expectedKey,
         string expectedOriginal,
-        string translation)
+        string translation,
+        bool allowOverwrite = false)
     {
         if (!IsEditable ||
-            Stage != 0 ||
-            !string.IsNullOrWhiteSpace(Translation) ||
             !string.Equals(Key, expectedKey, StringComparison.Ordinal) ||
             !string.Equals(Original, expectedOriginal, StringComparison.Ordinal) ||
             string.IsNullOrWhiteSpace(translation))
@@ -333,14 +332,66 @@ public sealed class DictionaryEditorEntry : INotifyPropertyChanged
             return false;
         }
 
-        _translation = translation;
-        _source["translation"] = translation;
-        _stage = 1;
-        _source["stage"] = 1;
+        if (!allowOverwrite && (Stage != 0 || !string.IsNullOrWhiteSpace(Translation)))
+        {
+            return false;
+        }
+
+        if (string.Equals(_translation, translation, StringComparison.Ordinal) && _stage == 1)
+        {
+            return true;
+        }
+
+        bool translationChanged = !string.Equals(_translation, translation, StringComparison.Ordinal);
+        bool stageChanged = _stage != 1;
+
+        if (translationChanged)
+        {
+            _translation = translation;
+            _source["translation"] = translation;
+            OnPropertyChanged(nameof(Translation));
+        }
+
+        if (stageChanged)
+        {
+            _stage = 1;
+            _source["stage"] = 1;
+            OnPropertyChanged(nameof(Stage));
+            OnPropertyChanged(nameof(StageDescription));
+        }
+
         _markDocumentDirty();
-        OnPropertyChanged(nameof(Translation));
-        OnPropertyChanged(nameof(Stage));
-        OnPropertyChanged(nameof(StageDescription));
+        RefreshValidationWarning();
+        return true;
+    }
+
+    public bool ResetToUntranslated()
+    {
+        EnsureEditable();
+        if (_stage == 0 && _translation.Length == 0)
+        {
+            return false;
+        }
+
+        bool translationChanged = _translation.Length > 0;
+        bool stageChanged = _stage != 0;
+
+        if (translationChanged)
+        {
+            _translation = string.Empty;
+            _source["translation"] = string.Empty;
+            OnPropertyChanged(nameof(Translation));
+        }
+
+        if (stageChanged)
+        {
+            _stage = 0;
+            _source["stage"] = 0;
+            OnPropertyChanged(nameof(Stage));
+            OnPropertyChanged(nameof(StageDescription));
+        }
+
+        _markDocumentDirty();
         RefreshValidationWarning();
         return true;
     }

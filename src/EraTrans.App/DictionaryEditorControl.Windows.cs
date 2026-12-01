@@ -41,16 +41,18 @@ public partial class DictionaryEditorControl
         EraTransUserSettings.MaximumTranslationConcurrency);
 
     /// <summary>Entry point used by both translate buttons.</summary>
-    private async Task TranslateWindowsAsync(IReadOnlyList<DictionaryEditorEntry> entries)
+    private async Task TranslateWindowsAsync(
+        IReadOnlyList<DictionaryEditorEntry> entries,
+        bool allowOverwrite = false)
     {
         ArgumentNullException.ThrowIfNull(entries);
         if (entries.Count == 0)
             return;
 
         if (_settings.EnableErbSemanticGroupingTranslation)
-            await TranslateOrderedWindowsAsync(entries);
+            await TranslateOrderedWindowsAsync(entries, allowOverwrite);
         else
-            await TranslateFixedBatchesAsync(entries);
+            await TranslateFixedBatchesAsync(entries, allowOverwrite);
     }
 
     /// <summary>
@@ -85,7 +87,9 @@ public partial class DictionaryEditorControl
     // 按原文顺序整段翻译（开关打开）
     // ---------------------------------------------------------------------
 
-    private async Task TranslateOrderedWindowsAsync(IReadOnlyList<DictionaryEditorEntry> entries)
+    private async Task TranslateOrderedWindowsAsync(
+        IReadOnlyList<DictionaryEditorEntry> entries,
+        bool allowOverwrite = false)
     {
         if (_document is null)
             return;
@@ -143,14 +147,17 @@ public partial class DictionaryEditorControl
             profile!,
             plan.Windows,
             statusPrefix: "按原文顺序翻译",
-            skippedSplitFunctions: plan.SplitFunctionCount);
+            skippedSplitFunctions: plan.SplitFunctionCount,
+            allowOverwrite: allowOverwrite);
     }
 
     // ---------------------------------------------------------------------
     // 固定批次：按行固定条数，不做任何顺序分析（请求格式与提示词相同）
     // ---------------------------------------------------------------------
 
-    private async Task TranslateFixedBatchesAsync(IReadOnlyList<DictionaryEditorEntry> entries)
+    private async Task TranslateFixedBatchesAsync(
+        IReadOnlyList<DictionaryEditorEntry> entries,
+        bool allowOverwrite = false)
     {
         if (_document is null)
             return;
@@ -184,7 +191,8 @@ public partial class DictionaryEditorControl
             windows,
             statusPrefix: "按行分批翻译",
             skippedSplitFunctions: 0,
-            batchSize: TranslationBatchSize);
+            batchSize: TranslationBatchSize,
+            allowOverwrite: allowOverwrite);
     }
 
     // ---------------------------------------------------------------------
@@ -196,7 +204,8 @@ public partial class DictionaryEditorControl
         IReadOnlyList<TranslationWindow> windows,
         string statusPrefix,
         int skippedSplitFunctions,
-        int batchSize = 0)
+        int batchSize = 0,
+        bool allowOverwrite = false)
     {
         if (_document is null)
             return;
@@ -237,7 +246,7 @@ public partial class DictionaryEditorControl
                 {
                     outcome = await _translationService.TranslateWindowAsync(
                         profile, window, reasoning: null, _activeGlossary, cancellation.Token);
-                    applied += ApplyWindowResults(outcome, entriesByIndex, ref skipped);
+                    applied += ApplyWindowResults(outcome, entriesByIndex, allowOverwrite, ref skipped);
                     EntriesDataGrid.Items.Refresh();
                     UpdateDocumentStatus();
                 }
@@ -262,7 +271,7 @@ public partial class DictionaryEditorControl
                         // so the model fixes only the problematic entries in place.
                         retryOutcome = await _translationService.RetryWindowInSessionAsync(
                             profile, window, outcome, reasoning: null, _activeGlossary, cancellation.Token);
-                        applied += ApplyWindowResults(retryOutcome, entriesByIndex, ref skipped);
+                        applied += ApplyWindowResults(retryOutcome, entriesByIndex, allowOverwrite, ref skipped);
                         EntriesDataGrid.Items.Refresh();
                         UpdateDocumentStatus();
                     }
@@ -321,11 +330,14 @@ public partial class DictionaryEditorControl
 
             if (failedRequests > 0 || unresolvedDetails.Count > 0)
             {
+                string unresolvedNote = allowOverwrite
+                    ? "未回填词条已保留原状态，请检查后手动保存。"
+                    : "未回填词条已保留为空，请检查后手动保存。";
                 StatusTextBlock.Text =
                     $"{statusPrefix}结束：共 {totalRequests} 个请求（失败 {failedRequests} 次，未通过 {unresolvedDetails.Count} 条），已回填 {applied} 行，跳过 {skipped} 行。" +
-                    "未回填词条已保留为空，请检查后手动保存。";
+                    unresolvedNote;
 
-                string detailText = FormatUnresolvedSummary(unresolvedDetails, lastErrorMessage, failedRequests, applied);
+                string detailText = FormatUnresolvedSummary(unresolvedDetails, lastErrorMessage, failedRequests, applied, allowOverwrite);
                 MessageBox.Show(
                     OwnerWindow,
                     detailText,
@@ -367,6 +379,7 @@ public partial class DictionaryEditorControl
     private static int ApplyWindowResults(
         WindowTranslationOutcome outcome,
         IReadOnlyDictionary<int, DictionaryEditorEntry> entriesByIndex,
+        bool allowOverwrite,
         ref int skipped)
     {
         int applied = 0;
@@ -375,7 +388,7 @@ public partial class DictionaryEditorControl
             if (!entriesByIndex.TryGetValue(result.Id, out DictionaryEditorEntry? entry))
                 continue;
 
-            if (entry.TryApplyAiTranslation(entry.Key, entry.Original, result.Translation))
+            if (entry.TryApplyAiTranslation(entry.Key, entry.Original, result.Translation, allowOverwrite))
                 applied++;
             else
                 skipped++;
@@ -445,12 +458,16 @@ public partial class DictionaryEditorControl
         IReadOnlyList<string> unresolvedDetails,
         string? lastErrorMessage,
         int failedRequests,
-        int applied)
+        int applied,
+        bool allowOverwrite = false)
     {
+        string fallbackHint = allowOverwrite
+            ? "未回填的词条已保留原有内容或状态，请结合筛选与 AI 记录检查。"
+            : "未回填的词条已保留为空，可在左侧筛选「未翻译」快速定位。";
         var lines = new List<string>
         {
             $"已尽可能回填可识别的 {applied} 行译文；仍有 {unresolvedDetails.Count} 条未通过校验或未补翻成功（请求失败 {failedRequests} 次）。",
-            "未回填的词条已保留为空，可在左侧筛选「未翻译」快速定位。"
+            fallbackHint
         };
 
         if (unresolvedDetails.Count > 0)

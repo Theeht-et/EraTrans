@@ -255,10 +255,9 @@ RETURN
 
             string mainDictPath = Path.Combine(dictDir, "ERB", "MAIN.json");
             string dictJson = File.ReadAllText(mainDictPath, Encoding.UTF8);
-            string mutatedJson = dictJson.Replace(
-                "\"translation\": \"\"",
-                "\"translation\": \"你好\\\"坏引号\"",
-                StringComparison.Ordinal);
+            string mutatedJson = dictJson
+                .Replace("\"translation\": \"\"", "\"translation\": \"你好\\\"坏引号\"", StringComparison.Ordinal)
+                .Replace("\"stage\": 0", "\"stage\": 1", StringComparison.Ordinal);
             File.WriteAllText(mainDictPath, mutatedJson, new UTF8Encoding(false));
 
             var applier = new TranslationApplier();

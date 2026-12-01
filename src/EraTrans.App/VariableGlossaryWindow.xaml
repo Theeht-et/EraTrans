@@ -3,9 +3,9 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="变量术语"
         UseLayoutRounding="True"
-        Width="860"
+        Width="920"
         Height="600"
-        MinWidth="680"
+        MinWidth="740"
         MinHeight="460"
         ResizeMode="CanResize"
         WindowStartupLocation="CenterOwner"
@@ -26,7 +26,7 @@
                        FontWeight="SemiBold"
                        Foreground="#20242A" />
             <TextBlock Margin="0,4,0,0"
-                       Text="集中管理玩家可见且含假名的 CSV 变量名（纯汉字与内部标志已自动过滤）。保存后将自动作为 AI 翻译术语表按需生效，不会改动原 CSV 变量名。"
+                       Text="集中管理玩家可见且含假名的 CSV 变量名（已内置 ERA 通用术语表自动预填）。保存后将自动在 AI 翻译与写回时生效，不会改动原 CSV 变量名。"
                        FontSize="12"
                        Foreground="#68717D"
                        TextWrapping="Wrap" />
@@ -136,6 +136,22 @@
                         Margin="0,0,8,0"
                         Style="{StaticResource SecondaryButtonStyle}"
                         Click="RescanCsvButton_Click" />
+                <Button x:Name="ApplyDefaultsButton"
+                        Content="套用内置词库"
+                        Height="34"
+                        Padding="12,0"
+                        Margin="0,0,8,0"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        ToolTip="仅自动补填当前为空的词条（优先使用你的全局词库，其次内置通用词库），绝不覆盖已有译名"
+                        Click="ApplyDefaultsButton_Click" />
+                <Button x:Name="ExportGlobalButton"
+                        Content="同步到全局词库"
+                        Height="34"
+                        Padding="12,0"
+                        Margin="0,0,8,0"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        ToolTip="将当前已翻译的术语合并保存到本机全局词库，后续新游戏会自动沿用你的译法"
+                        Click="ExportGlobalButton_Click" />
                 <Button x:Name="TranslatePendingButton"
                         Content="AI 批量翻译未翻项"
                         Height="34"
@@ -156,7 +172,7 @@
                            FontSize="12"
                            Foreground="#68717D"
                            TextTrimming="CharacterEllipsis"
-                           MaxWidth="260" />
+                           MaxWidth="220" />
             </StackPanel>
 
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">

@@ -114,6 +114,9 @@ public partial class AiTranslationLogWindow : Window
         ResponseTextBox.Text = string.IsNullOrWhiteSpace(entry.RawResponse)
             ? "没有收到可显示的文本回复。"
             : FormatResponseForDisplay(entry.RawResponse);
+        ReasoningTextBox.Text = string.IsNullOrWhiteSpace(entry.ReasoningContent)
+            ? "本次请求未返回推理过程。"
+            : entry.ReasoningContent;
 
         var errorLines = new List<string>
         {
@@ -142,6 +145,7 @@ public partial class AiTranslationLogWindow : Window
 
         ErrorTextBox.Text = string.Join(Environment.NewLine, errorLines);
         CopyRequestButton.IsEnabled = !string.IsNullOrWhiteSpace(entry.RequestJson);
+        CopyReasoningButton.IsEnabled = !string.IsNullOrWhiteSpace(entry.ReasoningContent);
         CopyResponseButton.IsEnabled = !string.IsNullOrWhiteSpace(entry.RawResponse);
     }
 
@@ -311,8 +315,10 @@ public partial class AiTranslationLogWindow : Window
         EndpointTextBlock.Text = "";
         RequestTextBox.Text = "";
         ResponseTextBox.Text = "";
+        ReasoningTextBox.Text = "";
         ErrorTextBox.Text = "";
         CopyRequestButton.IsEnabled = false;
+        CopyReasoningButton.IsEnabled = false;
         CopyResponseButton.IsEnabled = false;
     }
 
@@ -372,6 +378,9 @@ public partial class AiTranslationLogWindow : Window
 
     private void CopyRequest_Click(object sender, RoutedEventArgs e) =>
         CopyText(_selectedLogEntry?.RequestJson ?? RequestTextBox.Text);
+
+    private void CopyReasoning_Click(object sender, RoutedEventArgs e) =>
+        CopyText(_selectedLogEntry?.ReasoningContent ?? ReasoningTextBox.Text);
 
     private void CopyResponse_Click(object sender, RoutedEventArgs e) =>
         CopyText(_selectedLogEntry?.RawResponse ?? ResponseTextBox.Text);

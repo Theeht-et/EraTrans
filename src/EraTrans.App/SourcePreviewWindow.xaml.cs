@@ -1,4 +1,3 @@
-using EraTrans.Core;
 using EraTrans.Core.WriteBack;
 using System.Diagnostics;
 using System.Globalization;
@@ -7,6 +6,8 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace EraTrans.App;
 
@@ -50,29 +51,38 @@ public partial class SourcePreviewWindow : Window
 
     private void SourcePreviewWindow_Loaded(object sender, RoutedEventArgs e)
     {
-        if (_targetLine is > 0)
+        // Defer scrolling until the TextBox and its internal ScrollViewer finish measuring all lines.
+        Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
         {
-            JumpToLine(_targetLine.Value);
-            return;
-        }
-
-        if (!string.IsNullOrWhiteSpace(_initialKeyword))
-        {
-            string firstLine = _initialKeyword
-                .Replace("\r\n", "\n", StringComparison.Ordinal)
-                .Split('\n')[0]
-                .Trim();
-            if (firstLine.Length > 0)
+            if (_targetLine is > 0)
             {
-                SearchTextBox.Text = firstLine;
-                FindNext(firstLine, startIndex: 0, notifyWhenNotFound: false);
+                JumpToLine(_targetLine.Value);
+                return;
             }
-        }
+
+            if (!string.IsNullOrWhiteSpace(_initialKeyword))
+            {
+                string firstLine = _initialKeyword
+                    .Replace("\r\n", "\n", StringComparison.Ordinal)
+                    .Split('\n')[0]
+                    .Trim();
+                if (firstLine.Length > 0)
+                {
+                    SearchTextBox.Text = firstLine;
+                    FindNext(firstLine, startIndex: 0, notifyWhenNotFound: false);
+                }
+            }
+        }));
     }
 
     private void JumpToLine(int oneBasedLine)
     {
-        int lineIndex = Math.Clamp(oneBasedLine - 1, 0, Math.Max(0, SourceTextBox.LineCount - 1));
+        SourceTextBox.UpdateLayout();
+        int lineCount = SourceTextBox.LineCount;
+        if (lineCount <= 0)
+            return;
+
+        int lineIndex = Math.Clamp(oneBasedLine - 1, 0, lineCount - 1);
         int charIndex = SourceTextBox.GetCharacterIndexFromLineIndex(lineIndex);
         int lineLength = SourceTextBox.GetLineLength(lineIndex);
         if (charIndex < 0)
@@ -80,18 +90,41 @@ public partial class SourcePreviewWindow : Window
 
         SourceTextBox.Focus();
         SourceTextBox.Select(charIndex, Math.Max(0, lineLength));
-        ScrollToLineWithContext(lineIndex);
+        ScrollToLineCentered(lineIndex, charIndex);
         _lastSearchIndex = charIndex;
     }
 
-    private void ScrollToLineWithContext(int lineIndex)
+    private void ScrollToLineCentered(int lineIndex, int charIndex)
     {
-        int maxLine = Math.Max(0, SourceTextBox.LineCount - 1);
-        int contextBottom = Math.Min(maxLine, lineIndex + 8);
-        int contextTop = Math.Max(0, lineIndex - 8);
-        SourceTextBox.ScrollToLine(contextBottom);
-        SourceTextBox.ScrollToLine(contextTop);
         SourceTextBox.ScrollToLine(lineIndex);
+        SourceTextBox.UpdateLayout();
+
+        ScrollViewer? scrollViewer = FindVisualChild<ScrollViewer>(SourceTextBox);
+        Rect rect = SourceTextBox.GetRectFromCharacterIndex(charIndex);
+        if (scrollViewer is not null && !rect.IsEmpty && scrollViewer.ViewportHeight > 0)
+        {
+            double targetOffset = scrollViewer.VerticalOffset + rect.Top - (scrollViewer.ViewportHeight - rect.Height) / 2.0;
+            double maxOffset = Math.Max(0, scrollViewer.ScrollableHeight);
+            scrollViewer.ScrollToVerticalOffset(Math.Clamp(targetOffset, 0, maxOffset));
+            scrollViewer.ScrollToHorizontalOffset(0);
+        }
+    }
+
+    private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        int count = VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T typed)
+                return typed;
+
+            T? descendant = FindVisualChild<T>(child);
+            if (descendant is not null)
+                return descendant;
+        }
+
+        return null;
     }
 
     private void SearchTextBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -141,7 +174,7 @@ public partial class SourcePreviewWindow : Window
         int lineIndex = SourceTextBox.GetLineIndexFromCharacterIndex(index);
         SourceTextBox.Focus();
         SourceTextBox.Select(index, keyword.Length);
-        ScrollToLineWithContext(lineIndex);
+        ScrollToLineCentered(lineIndex, index);
         _lastSearchIndex = index;
     }
 
@@ -170,18 +203,9 @@ public partial class SourcePreviewWindow : Window
         }
     }
 
-    private void CopyPath_Click(object sender, RoutedEventArgs e)
+    private void CloseButton_Click(object sender, RoutedEventArgs e)
     {
-        try
-        {
-            string text = _targetLine is > 0 ? $"{_fullPath}:{_targetLine.Value}" : _fullPath;
-            Clipboard.SetText(text);
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(this, $"复制失败：{ex.Message}", "复制失败",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
-        }
+        Close();
     }
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -195,6 +219,11 @@ public partial class SourcePreviewWindow : Window
         else if (e.Key == Key.Enter && SearchTextBox.IsKeyboardFocusWithin)
         {
             FindNextButton_Click(sender, e);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            Close();
             e.Handled = true;
         }
     }

@@ -12,6 +12,65 @@
         ShowInTaskbar="False"
         Background="#F5F6F8"
         Closing="Window_Closing">
+    <Window.Resources>
+        <Style x:Key="CompactBatchCheckBoxStyle" TargetType="{x:Type CheckBox}">
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type CheckBox}">
+                        <Border x:Name="Box"
+                                Width="13"
+                                Height="13"
+                                Background="White"
+                                BorderBrush="#C5CDD6"
+                                BorderThickness="1"
+                                CornerRadius="3"
+                                VerticalAlignment="Center"
+                                HorizontalAlignment="Center"
+                                SnapsToDevicePixels="True">
+                            <Grid>
+                                <Path x:Name="CheckMark"
+                                      Data="M 1.5,4.2 L 3.8,6.5 L 8.2,2.0"
+                                      Stroke="White"
+                                      StrokeThickness="1.5"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      Visibility="Collapsed" />
+                                <Border x:Name="IndeterminateMark"
+                                        Width="6"
+                                        Height="1.6"
+                                        CornerRadius="0.8"
+                                        Background="White"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Visibility="Collapsed" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="#1971C2" />
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#1971C2" />
+                                <Setter TargetName="CheckMark" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="{x:Null}">
+                                <Setter TargetName="Box" Property="Background" Value="#1971C2" />
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#1971C2" />
+                                <Setter TargetName="IndeterminateMark" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Box" Property="Background" Value="#F1F3F5" />
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#D8DEE4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
     <Grid Margin="18">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -185,14 +244,13 @@
                     </ContextMenu>
                 </DataGrid.ContextMenu>
                 <DataGrid.Columns>
-                    <DataGridTemplateColumn Header="选择" Width="52" CanUserSort="False">
+                    <DataGridTemplateColumn Header="选择" Width="42" CanUserSort="False">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <CheckBox IsChecked="{Binding SelectionState, Mode=OneWay}"
                                           IsThreeState="{Binding IsThreeState}"
                                           IsEnabled="{Binding CanSelect}"
-                                          HorizontalAlignment="Center"
-                                          VerticalAlignment="Center"
+                                          Style="{StaticResource CompactBatchCheckBoxStyle}"
                                           IsHitTestVisible="False" />
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>

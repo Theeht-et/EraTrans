@@ -33,6 +33,13 @@ public sealed class EraParserOptions
     public bool ExtractPrintDataEntries { get; init; } = true;
 
     /// <summary>
+    /// New extractor: statically analyze ERB procedure definitions across the game and extract
+    /// display-only string literal arguments passed to proven safe <c>CALL</c> wrappers
+    /// (e.g. <c>DISPLAY_FALLEN_PARTS_CORE</c>, <c>COLOR_PRINT</c>, <c>ASK_YN</c>, <c>ASK_MULTI</c>).
+    /// </summary>
+    public bool ExtractSafeCallArguments { get; init; } = true;
+
+    /// <summary>
     /// New extractor: drop entries whose template contains no Japanese characters
     /// (plain English words, symbols) instead of sending them to the translator.
     /// </summary>

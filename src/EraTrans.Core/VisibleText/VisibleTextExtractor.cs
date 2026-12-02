@@ -118,8 +118,14 @@ public sealed class VisibleTextExtractor
         }
 
         IReadOnlyCollection<string> macros = LoadMacros(gameRoot, options.FileEncoding, ignored);
+        SafeCallSignatureMap? safeCallSignatures = options.ExtractSafeCallArguments && files.Length > 0
+            ? AnalyzeSafeCallSignatures(files, options.FileEncoding)
+            : null;
         var generatedFiles = new List<string>();
-        var diagnostics = new VisibleTextDiagnostics();
+        var diagnostics = new VisibleTextDiagnostics
+        {
+            SafeCallFunctionsDetected = safeCallSignatures?.SafeFunctionCount ?? 0
+        };
         int entryCount = 0;
         int preservedTranslations = 0;
         int resetTranslations = 0;
@@ -137,6 +143,28 @@ public sealed class VisibleTextExtractor
                     macros,
                     options.ExtractHtmlTitle,
                     options.ExtractPrintDataEntries);
+                if (safeCallSignatures is { SafeFunctionCount: > 0 })
+                {
+                    List<VisibleTextEntry> callEntries = SafeCallArgumentExtractor.ExtractFile(
+                        relativePath,
+                        text,
+                        macros,
+                        safeCallSignatures,
+                        lexed.Entries,
+                        lexed.Diagnostics);
+                    if (callEntries.Count > 0)
+                    {
+                        var merged = new List<VisibleTextEntry>(lexed.Entries.Count + callEntries.Count);
+                        merged.AddRange(lexed.Entries);
+                        merged.AddRange(callEntries);
+                        merged.Sort((a, b) => a.Span.Start.CompareTo(b.Span.Start));
+                        lexed = new VisibleTextFileResult(lexed.RelativePath, merged, lexed.Warnings)
+                        {
+                            Diagnostics = lexed.Diagnostics
+                        };
+                    }
+                }
+
                 warnings.AddRange(lexed.Warnings);
                 diagnostics.MergeFrom(lexed.Diagnostics);
 
@@ -279,6 +307,8 @@ public sealed class VisibleTextExtractor
         writer.WriteEndArray();
         writer.WriteNumber("assignedAndPrintedLines", diagnostics.AssignedAndPrintedLines);
         writer.WriteNumber("placeholderOnlyPrintLines", diagnostics.PlaceholderOnlyPrintLines);
+        writer.WriteNumber("safeCallFunctionsDetected", diagnostics.SafeCallFunctionsDetected);
+        writer.WriteNumber("safeCallArgEntries", diagnostics.SafeCallArgEntries);
         writer.WriteEndObject();
     }
 
@@ -311,6 +341,34 @@ public sealed class VisibleTextExtractor
         }
 
         return $"覆盖率自检：{string.Join("；", parts)}。详见 {Path.GetFileName(reportPath)}。";
+    }
+
+    private static SafeCallSignatureMap AnalyzeSafeCallSignatures(
+        IReadOnlyList<string> files,
+        Encoding fileEncoding)
+    {
+        static IEnumerable<string> ReadAllSafe(IReadOnlyList<string> paths, Encoding encoding)
+        {
+            foreach (string path in paths)
+            {
+                string? content = null;
+                try
+                {
+                    content = GameFileText.Read(path, encoding).Text;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+                {
+                    // Pass 2 will report per-file read warnings cleanly.
+                }
+
+                if (content is not null)
+                {
+                    yield return content;
+                }
+            }
+        }
+
+        return CallDisplayParameterAnalyzer.Analyze(ReadAllSafe(files, fileEncoding));
     }
 
     /// <summary>

@@ -114,14 +114,12 @@ public partial class AiProviderSettingsWindow : Window
             hasProfile && idle && _currentProfile is not null && !_currentProfile.IsBuiltIn;
         AddProviderButton.IsEnabled = idle;
 
-        SetCurrentProviderButton.IsEnabled =
-            hasProfile && idle &&
-            _currentProfile!.IsReadyForTranslation &&
-            !string.Equals(_currentProfile.Id, _activeProviderId, StringComparison.Ordinal);
-        SetCurrentProviderButton.Content =
-            string.Equals(_currentProfile?.Id, _activeProviderId, StringComparison.Ordinal)
-                ? "当前翻译服务"
-                : "设为翻译服务";
+        bool isCurrentActive = hasProfile &&
+            string.Equals(_currentProfile!.Id, _activeProviderId, StringComparison.Ordinal);
+        SetCurrentProviderButton.IsEnabled = hasProfile && idle && !isCurrentActive;
+        SetCurrentProviderButton.Content = isCurrentActive
+            ? "当前翻译服务"
+            : "设为翻译服务";
     }
 
     private void UpdateActiveProviderStatus()
@@ -202,16 +200,38 @@ public partial class AiProviderSettingsWindow : Window
             return;
 
         SaveFieldsToCurrentProfile();
-        if (!_currentProfile.IsReadyForTranslation)
+
+        var missing = new List<string>();
+        if (!AiProviderProfileValidator.IsValidBaseUrl(_currentProfile.BaseUrl))
+            missing.Add("有效的 API Base URL");
+        if (!AiProviderProfileValidator.IsValidApiPath(_currentProfile.ChatCompletionsPath, "/chat/completions"))
+            missing.Add("有效的聊天 API 路径");
+        if (string.IsNullOrWhiteSpace(_currentProfile.ApiKey))
+            missing.Add("API Key");
+        if (string.IsNullOrWhiteSpace(_currentProfile.Model))
+            missing.Add("翻译模型");
+        if (_currentProfile.RequiresEndpointReview)
+            missing.Add("处理旧协议地址提示（可点「恢复默认」或更新地址）");
+
+        if (missing.Count > 0)
         {
             MessageBox.Show(this,
-                "请先填写有效的 OpenAI 兼容 API 地址、模型名称和 API Key，并处理旧协议地址提示。",
+                "当前服务商尚未配置完整，无法设为翻译服务。请先补充：\n• " + string.Join("\n• ", missing),
                 "服务商尚未就绪", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
+        bool autoEnabled = false;
+        if (!_currentProfile.IsEnabled)
+        {
+            _currentProfile.IsEnabled = true;
+            autoEnabled = true;
+        }
+
         _activeProviderId = _currentProfile.Id;
-        StatusTextBlock.Text = "已设为当前翻译服务。保存后生效。";
+        StatusTextBlock.Text = autoEnabled
+            ? "已自动启用并设为当前翻译服务。点击「保存」后生效。"
+            : "已设为当前翻译服务。点击「保存」后生效。";
         UpdateActiveProviderStatus();
     }
 

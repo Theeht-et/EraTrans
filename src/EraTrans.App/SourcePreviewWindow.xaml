@@ -96,25 +96,19 @@
         </Border>
 
         <DockPanel Grid.Row="3" Margin="0,12,0,0" LastChildFill="False">
-            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                <Button Content="在文件夹中定位"
-                        Height="32"
-                        Margin="0,0,8,0"
-                        Padding="12,0"
-                        Style="{StaticResource SecondaryButtonStyle}"
-                        Click="OpenContainingFolder_Click" />
-                <Button Content="复制路径"
-                        Height="32"
-                        Padding="12,0"
-                        Style="{StaticResource SecondaryButtonStyle}"
-                        Click="CopyPath_Click" />
-            </StackPanel>
+            <Button DockPanel.Dock="Left"
+                    Content="在文件夹中定位"
+                    Height="32"
+                    Padding="12,0"
+                    Style="{StaticResource SecondaryButtonStyle}"
+                    Click="OpenContainingFolder_Click" />
             <Button DockPanel.Dock="Right"
                     Content="关闭"
                     Width="78"
                     Height="32"
                     IsCancel="True"
-                    Style="{StaticResource PrimaryButtonStyle}" />
+                    Style="{StaticResource PrimaryButtonStyle}"
+                    Click="CloseButton_Click" />
         </DockPanel>
     </Grid>
 </Window>

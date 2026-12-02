@@ -47,7 +47,7 @@
                                         ToolTip="按原始 CSV / ERB 文件夹层级浏览"
                                         Click="DirectoryViewModeButton_Click" />
                                 <Button x:Name="RoadmapViewModeButton"
-                                        Content="按汉化顺序"
+                                        Content="按游戏顺序"
                                         Height="24"
                                         Padding="8,0"
                                         FontSize="11"

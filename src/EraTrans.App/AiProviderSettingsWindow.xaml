@@ -222,8 +222,35 @@
                             </StackPanel>
                             <StackPanel Margin="0,0,0,14">
                                 <TextBlock Text="API Key" Margin="0,0,0,6" FontSize="12" Foreground="#39414A"/>
-                                <PasswordBox x:Name="ApiKeyPasswordBox" Height="36" Padding="10,0"
-                                             VerticalContentAlignment="Center"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <PasswordBox x:Name="ApiKeyPasswordBox" Height="36" Padding="10,0"
+                                                 VerticalContentAlignment="Center"/>
+                                    <TextBox x:Name="ApiKeyPlainTextBox" Height="36" Padding="10,0"
+                                             VerticalContentAlignment="Center" Visibility="Collapsed"/>
+                                    <Button x:Name="ToggleApiKeyVisibilityButton" Grid.Column="1"
+                                            Width="36" Height="36" Margin="8,0,0,0" Padding="0"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            ToolTip="显示 API Key"
+                                            Click="ToggleApiKeyVisibility_Click">
+                                        <Grid Width="18" Height="18">
+                                            <Path x:Name="ShowApiKeyIcon"
+                                                  Data="M1,9 C2.7,5.3 5.7,3.5 9,3.5 C12.3,3.5 15.3,5.3 17,9 C15.3,12.7 12.3,14.5 9,14.5 C5.7,14.5 2.7,12.7 1,9 Z M9,6.4 A2.6,2.6 0 1,0 9,11.6 A2.6,2.6 0 1,0 9,6.4 Z"
+                                                  Stroke="#39414A" StrokeThickness="1.5" StrokeLineJoin="Round"
+                                                  Fill="Transparent"/>
+                                            <Path x:Name="HideApiKeyIcon" Visibility="Collapsed"
+                                                  Data="M1,9 C2.7,5.3 5.7,3.5 9,3.5 C12.3,3.5 15.3,5.3 17,9 C15.3,12.7 12.3,14.5 9,14.5 C5.7,14.5 2.7,12.7 1,9 Z M9,6.4 A2.6,2.6 0 1,0 9,11.6 A2.6,2.6 0 1,0 9,6.4 Z M2.5,15.5 L15.5,2.5"
+                                                  Stroke="#39414A" StrokeThickness="1.5" StrokeLineJoin="Round"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                  Fill="Transparent"/>
+                                        </Grid>
+                                    </Button>
+                                </Grid>
+                                <TextBlock Text="云端服务必填；localhost / 127.0.0.1 本地模型可留空。"
+                                           Margin="0,6,0,0" FontSize="11" Foreground="#7A8490" TextWrapping="Wrap"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,0,10">
                                 <TextBlock Text="翻译模型" Margin="0,0,0,6" FontSize="12" Foreground="#39414A"/>

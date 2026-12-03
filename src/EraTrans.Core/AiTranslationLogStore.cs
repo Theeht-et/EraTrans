@@ -36,6 +36,7 @@ public sealed class AiTranslationLogEntry
     public string UserPrompt { get; set; } = "";
     public string RequestJson { get; set; } = "";
     public string? RawResponse { get; set; }
+    public string? ReasoningContent { get; set; }
     public AiTranslationLogStatus Status { get; set; } = AiTranslationLogStatus.InProgress;
     public string? ErrorType { get; set; }
     public string? ErrorMessage { get; set; }
@@ -142,6 +143,20 @@ public sealed class AiTranslationLogStore : IAiTranslationLogStore
         ArgumentNullException.ThrowIfNull(entry);
         if (!Guid.TryParseExact(entry.Id, "N", out _))
             throw new InvalidDataException("AI 请求记录 ID 无效。");
+
+        if (entry.Status == AiTranslationLogStatus.InProgress)
+        {
+            AiReasoningCaptureContext.Begin(entry.Id);
+        }
+        else
+        {
+            string? capturedReasoning = AiReasoningCaptureContext.Consume(entry.Id);
+            if (string.IsNullOrWhiteSpace(entry.ReasoningContent) &&
+                !string.IsNullOrWhiteSpace(capturedReasoning))
+            {
+                entry.ReasoningContent = capturedReasoning;
+            }
+        }
 
         lock (_gate)
         {

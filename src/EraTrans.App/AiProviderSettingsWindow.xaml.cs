@@ -21,6 +21,7 @@ public partial class AiProviderSettingsWindow : Window
     private bool _loadFailed;
     private bool _isTesting;
     private bool _isFetchingModels;
+    private bool _isApiKeyVisible;
     private string? _activeProviderId;
 
     public AiProviderSettingsWindow()
@@ -73,7 +74,10 @@ public partial class AiProviderSettingsWindow : Window
         BaseUrlTextBox.Text = _currentProfile?.BaseUrl ?? "";
         ChatCompletionsPathTextBox.Text = _currentProfile?.ChatCompletionsPath ?? "/chat/completions";
         ModelsPathTextBox.Text = _currentProfile?.ModelsPath ?? "/models";
+        _isApiKeyVisible = false;
         ApiKeyPasswordBox.Password = _currentProfile?.ApiKey ?? "";
+        ApiKeyPlainTextBox.Text = "";
+        UpdateApiKeyVisibilityUi();
         ModelTextBox.Text = _currentProfile?.Model ?? "";
         UpdateEndpointPreview();
         LegacyProtocolWarning.Visibility = _currentProfile?.RequiresEndpointReview == true
@@ -99,6 +103,8 @@ public partial class AiProviderSettingsWindow : Window
         ChatCompletionsPathTextBox.IsEnabled = hasProfile && idle;
         ModelsPathTextBox.IsEnabled = hasProfile && idle;
         ApiKeyPasswordBox.IsEnabled = hasProfile && idle;
+        ApiKeyPlainTextBox.IsEnabled = hasProfile && idle;
+        ToggleApiKeyVisibilityButton.IsEnabled = hasProfile && idle;
         ModelTextBox.IsEnabled = hasProfile && idle;
         FetchModelsButton.IsEnabled = hasProfile && idle;
         TestButton.IsEnabled = hasProfile && idle;
@@ -114,14 +120,12 @@ public partial class AiProviderSettingsWindow : Window
             hasProfile && idle && _currentProfile is not null && !_currentProfile.IsBuiltIn;
         AddProviderButton.IsEnabled = idle;
 
-        SetCurrentProviderButton.IsEnabled =
-            hasProfile && idle &&
-            _currentProfile!.IsReadyForTranslation &&
-            !string.Equals(_currentProfile.Id, _activeProviderId, StringComparison.Ordinal);
-        SetCurrentProviderButton.Content =
-            string.Equals(_currentProfile?.Id, _activeProviderId, StringComparison.Ordinal)
-                ? "当前翻译服务"
-                : "设为翻译服务";
+        bool isCurrentActive = hasProfile &&
+            string.Equals(_currentProfile!.Id, _activeProviderId, StringComparison.Ordinal);
+        SetCurrentProviderButton.IsEnabled = hasProfile && idle && !isCurrentActive;
+        SetCurrentProviderButton.Content = isCurrentActive
+            ? "当前翻译服务"
+            : "设为翻译服务";
     }
 
     private void UpdateActiveProviderStatus()
@@ -202,16 +206,39 @@ public partial class AiProviderSettingsWindow : Window
             return;
 
         SaveFieldsToCurrentProfile();
-        if (!_currentProfile.IsReadyForTranslation)
+
+        var missing = new List<string>();
+        if (!AiProviderProfileValidator.IsValidBaseUrl(_currentProfile.BaseUrl))
+            missing.Add("有效的 API Base URL");
+        if (!AiProviderProfileValidator.IsValidApiPath(_currentProfile.ChatCompletionsPath, "/chat/completions"))
+            missing.Add("有效的聊天 API 路径");
+        if (string.IsNullOrWhiteSpace(_currentProfile.ApiKey) &&
+            !AiProviderProfileValidator.IsLocalBaseUrl(_currentProfile.BaseUrl))
+            missing.Add("API Key");
+        if (string.IsNullOrWhiteSpace(_currentProfile.Model))
+            missing.Add("翻译模型");
+        if (_currentProfile.RequiresEndpointReview)
+            missing.Add("处理旧协议地址提示（可点「恢复默认」或更新地址）");
+
+        if (missing.Count > 0)
         {
             MessageBox.Show(this,
-                "请先填写有效的 OpenAI 兼容 API 地址、模型名称和 API Key，并处理旧协议地址提示。",
+                "当前服务商尚未配置完整，无法设为翻译服务。请先补充：\n• " + string.Join("\n• ", missing),
                 "服务商尚未就绪", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
+        bool autoEnabled = false;
+        if (!_currentProfile.IsEnabled)
+        {
+            _currentProfile.IsEnabled = true;
+            autoEnabled = true;
+        }
+
         _activeProviderId = _currentProfile.Id;
-        StatusTextBlock.Text = "已设为当前翻译服务。保存后生效。";
+        StatusTextBlock.Text = autoEnabled
+            ? "已自动启用并设为当前翻译服务。点击「保存」后生效。"
+            : "已设为当前翻译服务。点击「保存」后生效。";
         UpdateActiveProviderStatus();
     }
 
@@ -331,7 +358,7 @@ public partial class AiProviderSettingsWindow : Window
         _currentProfile.ChatCompletionsPath = ChatCompletionsPathTextBox.Text.Trim();
         _currentProfile.ModelsPath = ModelsPathTextBox.Text.Trim();
         _currentProfile.Model = ModelTextBox.Text.Trim();
-        _currentProfile.ApiKey = ApiKeyPasswordBox.Password;
+        _currentProfile.ApiKey = GetCurrentApiKeyInput();
         UpdateEndpointPreview();
 
         if (string.Equals(_activeProviderId, _currentProfile.Id, StringComparison.Ordinal) &&
@@ -530,6 +557,41 @@ public partial class AiProviderSettingsWindow : Window
         {
             MessageBox.Show(this, ex.Message, "保存 AI 配置失败",
                 MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private string GetCurrentApiKeyInput() =>
+        _isApiKeyVisible ? ApiKeyPlainTextBox.Text : ApiKeyPasswordBox.Password;
+
+    private void UpdateApiKeyVisibilityUi()
+    {
+        ApiKeyPasswordBox.Visibility = _isApiKeyVisible ? Visibility.Collapsed : Visibility.Visible;
+        ApiKeyPlainTextBox.Visibility = _isApiKeyVisible ? Visibility.Visible : Visibility.Collapsed;
+        ShowApiKeyIcon.Visibility = _isApiKeyVisible ? Visibility.Collapsed : Visibility.Visible;
+        HideApiKeyIcon.Visibility = _isApiKeyVisible ? Visibility.Visible : Visibility.Collapsed;
+        ToggleApiKeyVisibilityButton.ToolTip = _isApiKeyVisible ? "隐藏 API Key" : "显示 API Key";
+    }
+
+    private void ToggleApiKeyVisibility_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loadFailed || _isTesting || _isFetchingModels || _currentProfile is null)
+            return;
+
+        if (_isApiKeyVisible)
+        {
+            ApiKeyPasswordBox.Password = ApiKeyPlainTextBox.Text;
+            ApiKeyPlainTextBox.Text = "";
+            _isApiKeyVisible = false;
+            UpdateApiKeyVisibilityUi();
+            ApiKeyPasswordBox.Focus();
+        }
+        else
+        {
+            ApiKeyPlainTextBox.Text = ApiKeyPasswordBox.Password;
+            _isApiKeyVisible = true;
+            UpdateApiKeyVisibilityUi();
+            ApiKeyPlainTextBox.Focus();
+            ApiKeyPlainTextBox.CaretIndex = ApiKeyPlainTextBox.Text.Length;
         }
     }
 

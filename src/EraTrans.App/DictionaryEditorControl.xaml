@@ -2,6 +2,8 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Background="#F5F6F8"
+             Loaded="DictionaryEditorControl_RoadmapLoaded"
+             Unloaded="DictionaryEditorControl_RoadmapUnloaded"
              PreviewKeyDown="Control_PreviewKeyDown">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
@@ -22,10 +24,38 @@
                     CornerRadius="8">
                 <DockPanel LastChildFill="True">
                     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                        <TextBlock Text="字典文件"
-                                   FontSize="15"
-                                   FontWeight="SemiBold"
-                                   Foreground="#20242A" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="字典文件"
+                                       FontSize="15"
+                                       FontWeight="SemiBold"
+                                       Foreground="#20242A"
+                                       VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1"
+                                        Orientation="Horizontal"
+                                        VerticalAlignment="Center">
+                                <Button x:Name="DirectoryViewModeButton"
+                                        Content="按目录"
+                                        Height="24"
+                                        Padding="8,0"
+                                        Margin="0,0,4,0"
+                                        FontSize="11"
+                                        Style="{StaticResource PrimaryButtonStyle}"
+                                        ToolTip="按原始 CSV / ERB 文件夹层级浏览"
+                                        Click="DirectoryViewModeButton_Click" />
+                                <Button x:Name="RoadmapViewModeButton"
+                                        Content="按游戏顺序"
+                                        Height="24"
+                                        Padding="8,0"
+                                        FontSize="11"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        ToolTip="按游戏运行流程自动分 4 步排序，先翻标题与主界面"
+                                        Click="RoadmapViewModeButton_Click" />
+                            </StackPanel>
+                        </Grid>
                         <TextBlock x:Name="DictionaryDirectoryTextBlock"
                                    Margin="0,3,0,0"
                                    FontSize="11"
@@ -38,6 +68,20 @@
                                    Foreground="#39414A"
                                    TextWrapping="Wrap"
                                    Visibility="Collapsed" />
+                        <Border x:Name="RoadmapGuideBanner"
+                                Margin="0,6,0,0"
+                                Padding="8,5"
+                                Background="#F4F8FD"
+                                BorderBrush="#D4E6FA"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Visibility="Collapsed">
+                            <TextBlock x:Name="RoadmapGuideTextBlock"
+                                       FontSize="11"
+                                       Foreground="#265480"
+                                       TextWrapping="Wrap"
+                                       Text="按游戏运行流程分层：先翻完 ①、② 步即可看到中文标题与主界面。" />
+                        </Border>
                         <Grid Margin="0,8,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />

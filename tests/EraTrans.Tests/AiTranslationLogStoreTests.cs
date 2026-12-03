@@ -106,6 +106,7 @@ public sealed class AiTranslationLogStoreTests
                 Directory.Delete(Path, recursive: true);
         }
     }
+
     [Fact]
     public void MatchesEntry_FindsByEntryKeysAndLegacyMaskedTextFallback()
     {
@@ -123,5 +124,33 @@ public sealed class AiTranslationLogStoreTests
         };
         Assert.True(legacy.MatchesEntry("文本ERB\\A00003", "%CALLNAME:TARGET%は笑った。"));
         Assert.False(legacy.MatchesEntry("文本ERB\\A00003", "完全に別の文"));
+    }
+
+    [Fact]
+    public void SaveAndLoad_PreservesReasoningContent_AndReadsLegacyLogsWithoutField()
+    {
+        using var temporary = new TemporaryDirectory();
+        var store = new AiTranslationLogStore(temporary.Path);
+        var entry = new AiTranslationLogEntry
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            StartedAtUtc = DateTimeOffset.UtcNow,
+            ProviderName = "DeepSeek",
+            Model = "deepseek-reasoner",
+            RawResponse = """{"1":"译文"}""",
+            ReasoningContent = "先确认人名译法，再翻译对话。",
+            Status = AiTranslationLogStatus.Succeeded
+        };
+        store.Save(entry);
+
+        string legacyId = Guid.NewGuid().ToString("N");
+        File.WriteAllText(
+            Path.Combine(temporary.Path, $"20250101T000000000Z_{legacyId}.json"),
+            $$"""{"Id":"{{legacyId}}","StartedAtUtc":"2025-01-01T00:00:00+00:00","ProviderName":"Legacy","Model":"m","RawResponse":"ok","Status":"succeeded"}""");
+
+        IReadOnlyList<AiTranslationLogEntry> loaded = store.LoadAll();
+        Assert.Equal(2, loaded.Count);
+        Assert.Equal("先确认人名译法，再翻译对话。", loaded.Single(e => e.Id == entry.Id).ReasoningContent);
+        Assert.Null(loaded.Single(e => e.Id == legacyId).ReasoningContent);
     }
 }

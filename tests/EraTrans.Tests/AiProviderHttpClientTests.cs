@@ -273,6 +273,82 @@ public sealed class AiProviderHttpClientTests
         }
     }
 
+    [Fact]
+    public async Task LocalBaseUrl_AllowsBlankApiKey_AndOmitsAuthorizationHeader()
+    {
+        Assert.True(AiProviderProfileValidator.IsLocalBaseUrl("http://localhost:11434/v1"));
+        Assert.True(AiProviderProfileValidator.IsLocalBaseUrl("http://127.0.0.1:8080/v1"));
+        Assert.True(AiProviderProfileValidator.IsLocalBaseUrl("http://[::1]:1234/v1"));
+        Assert.False(AiProviderProfileValidator.IsLocalBaseUrl("https://api.openai.com/v1"));
+        Assert.False(AiProviderProfileValidator.IsLocalBaseUrl(""));
+
+        var localProfile = new AiProviderProfile
+        {
+            Name = "Local llama.cpp",
+            BaseUrl = "http://127.0.0.1:8080/v1",
+            Model = "hy-mt3-7b",
+            ApiKey = ""
+        };
+        Assert.True(localProfile.IsReadyForTranslation);
+        AiProviderProfileValidator.Validate(localProfile);
+
+        AiProviderHttpRequestDetails details = AiProviderHttpRequestFactory.Create(localProfile, "sys", "usr");
+        Assert.Null(details.AuthenticationHeaderName);
+        Assert.Null(details.AuthenticationHeaderValue);
+
+        bool sawAuthorizationHeader = true;
+        using var handler = new StubHandler(req =>
+        {
+            sawAuthorizationHeader = req.Headers.Authorization is not null;
+            return JsonResponse(HttpStatusCode.OK, """{"choices":[{"message":{"content":"ok"}}]}""");
+        });
+        using var http = new HttpClient(handler);
+        var client = new OpenAiCompatibleChatCompletionClient(http);
+
+        string reply = await client.CompleteAsync(localProfile, "sys", "usr");
+        Assert.Equal("ok", reply);
+        Assert.False(sawAuthorizationHeader);
+
+        var remoteProfile = new AiProviderProfile
+        {
+            Name = "Remote",
+            BaseUrl = "https://api.example.com/v1",
+            Model = "gpt-test",
+            ApiKey = ""
+        };
+        Assert.False(remoteProfile.IsReadyForTranslation);
+        Assert.Throws<InvalidOperationException>(() => AiProviderProfileValidator.Validate(remoteProfile));
+    }
+
+    [Fact]
+    public async Task LocalBaseUrl_WithApiKey_SendsBearerAuthorizationHeader()
+    {
+        var localProfile = new AiProviderProfile
+        {
+            Name = "Local with token",
+            BaseUrl = "http://localhost:8080/v1",
+            Model = "hy-mt3-7b",
+            ApiKey = "local-token"
+        };
+
+        AiProviderHttpRequestDetails details = AiProviderHttpRequestFactory.Create(localProfile, "sys", "usr");
+        Assert.Equal("Authorization", details.AuthenticationHeaderName);
+        Assert.Equal("Bearer local-token", details.AuthenticationHeaderValue);
+
+        string? capturedAuth = null;
+        using var handler = new StubHandler(req =>
+        {
+            capturedAuth = req.Headers.Authorization?.ToString();
+            return JsonResponse(HttpStatusCode.OK, """{"choices":[{"message":{"content":"ok"}}]}""");
+        });
+        using var http = new HttpClient(handler);
+        var client = new OpenAiCompatibleChatCompletionClient(http);
+
+        string reply = await client.CompleteAsync(localProfile, "sys", "usr");
+        Assert.Equal("ok", reply);
+        Assert.Equal("Bearer local-token", capturedAuth);
+    }
+
     private static HttpResponseMessage SseResponse(string sse) =>
         new(HttpStatusCode.OK) { Content = new StringContent(sse, Encoding.UTF8, "text/event-stream") };
 

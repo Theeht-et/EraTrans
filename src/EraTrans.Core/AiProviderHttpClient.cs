@@ -122,9 +122,13 @@ public static class AiProviderHttpRequestFactory
 
         string json = JsonSerializer.Serialize(payload, JsonOptions);
 
+        string apiKey = profile.ApiKey.Trim();
+        string? authHeaderName = string.IsNullOrEmpty(apiKey) ? null : "Authorization";
+        string? authHeaderValue = string.IsNullOrEmpty(apiKey) ? null : "Bearer " + apiKey;
+
         return new AiProviderHttpRequestDetails(
             "POST", endpoint, json,
-            "Authorization", "Bearer " + profile.ApiKey.Trim(), null, null);
+            authHeaderName, authHeaderValue, null, null);
     }
 }
 
@@ -233,8 +237,12 @@ public sealed class OpenAiCompatibleChatCompletionClient : IAiChatCompletionClie
         if (stream)
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        request.Headers.Authorization =
-            new AuthenticationHeaderValue("Bearer", profile.ApiKey.Trim());
+        string apiKey = profile.ApiKey.Trim();
+        if (!string.IsNullOrEmpty(apiKey))
+        {
+            request.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", apiKey);
+        }
 
         using var totalTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         totalTimeoutCts.CancelAfter(DefaultTotalRequestTimeout);

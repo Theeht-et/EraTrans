@@ -35,7 +35,7 @@ public sealed class AiProviderProfile
         AiProviderProfileValidator.IsValidBaseUrl(BaseUrl) &&
         AiProviderProfileValidator.IsValidApiPath(ChatCompletionsPath, "/chat/completions") &&
         !string.IsNullOrWhiteSpace(Model) &&
-        !string.IsNullOrWhiteSpace(ApiKey);
+        (!string.IsNullOrWhiteSpace(ApiKey) || AiProviderProfileValidator.IsLocalBaseUrl(BaseUrl));
 }
 
 public sealed class AiProviderSettings
@@ -187,6 +187,23 @@ public static class AiProviderProfileValidator
         }
     }
 
+    public static bool IsLocalBaseUrl(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+
+        try
+        {
+            string normalized = NormalizeBaseUrl(value);
+            return Uri.TryCreate(normalized, UriKind.Absolute, out Uri? uri) && uri.IsLoopback;
+        }
+        catch (Exception ex) when (
+            ex is ArgumentException or InvalidOperationException or UriFormatException)
+        {
+            return false;
+        }
+    }
+
     public static string NormalizeApiPath(string? value, string defaultPath)
     {
         string path = string.IsNullOrWhiteSpace(value) ? defaultPath : value.Trim();
@@ -258,10 +275,10 @@ public static class AiProviderProfileValidator
             throw new InvalidOperationException("请填写服务商名称。");
         if (string.IsNullOrWhiteSpace(profile.Model))
             throw new InvalidOperationException("请填写模型名称。");
-        if (string.IsNullOrWhiteSpace(profile.ApiKey))
-            throw new InvalidOperationException("请填写 API Key。");
 
         profile.BaseUrl = NormalizeBaseUrl(profile.BaseUrl);
+        if (string.IsNullOrWhiteSpace(profile.ApiKey) && !IsLocalBaseUrl(profile.BaseUrl))
+            throw new InvalidOperationException("请填写 API Key。");
         profile.ChatCompletionsPath = NormalizeApiPath(
             profile.ChatCompletionsPath, "/chat/completions");
     }
